@@ -53,7 +53,7 @@ jobs:
 
   mac:
     needs: version
-    runs-on: macos-14   # Apple Silicon
+    runs-on: macos-latest   # Apple Silicon (arm64)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
