@@ -1,0 +1,115 @@
+<!--
+    Radio Station Console's look (ported from the WPF app's App.xaml and the Window.Resources of MainWindow.xaml).
+      - App.axaml (this file): the palette (ThemeManager replaces these brushes at run time), fonts, converters, icon shapes,
+        and the AppWindow theme.
+      - Styles/Themes.axaml: every keyed WPF style as a ControlTheme with the same key (Theme="{StaticResource SmallButton}",
+        or Ui.Theme("SmallButton") in code), and the implicit themes that replace the Fluent look of Button, TabItem,
+        DataGridColumnHeader, DataGridCell, ContextMenu and MenuItem.
+      - Styles/AppStyles.axaml: the app-wide styles and the DataGridRow classes below.
+
+    DataGridRow classes (WPF RowStyle DataTriggers; the windows set them with GridRowStyler.Attach(grid, item => classes)).
+    When a row has several, the later one in this list wins, as the later WPF trigger did:
+      disabled   YouTube results (YtGrid): CanSave == false                       -> muted, italic
+                 (also usable for any other grid's "off" rows)
+      frozen     Library (LibraryGrid): Enabled == false, a frozen track         -> muted, italic
+      played     Playlist (PlaylistGrid): IsPlayed                               -> muted
+      recent     Library (LibraryGrid): PlayedRecently (Settings › Library)     -> red (DangerBrush)
+      missing    Playlist (PlaylistGrid): IsMissing, the file is not there       -> red (DangerBrush)
+      current    Playlist (PlaylistGrid): IsCurrent, on air now                  -> OnAirRowBrush background, white SemiBold text;
+                 it stays so when the row is selected or under the mouse (as in WPF)
+    Every grid: under the mouse -> Panel2Brush, selected -> SelectedRowBrush.
+    (The scheduler grid, the logs, the day log and the collections had no row states in WPF.)
+-->
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:RadioPlayer"
+             x:Class="RadioPlayer.App"
+             RequestedThemeVariant="Dark">
+
+    <Application.Styles>
+        <FluentTheme />
+        <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+        <StyleInclude Source="/Styles/AppStyles.axaml" />
+    </Application.Styles>
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="/Styles/Themes.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- ============ palette: the radio theme (ThemePalette.Default); ThemeManager replaces these at run time ============ -->
+            <Color x:Key="BgColor">#14171C</Color>
+            <SolidColorBrush x:Key="BgBrush" Color="#14171C"/>
+            <SolidColorBrush x:Key="PanelBrush" Color="#1B1F26"/>
+            <SolidColorBrush x:Key="Panel2Brush" Color="#232A35"/>
+            <SolidColorBrush x:Key="HoverBrush" Color="#2C3544"/>
+            <SolidColorBrush x:Key="BorderBrush" Color="#323B4A"/>
+            <SolidColorBrush x:Key="TextBrush" Color="#E6E9EF"/>
+            <SolidColorBrush x:Key="MutedBrush" Color="#8A93A5"/>
+            <SolidColorBrush x:Key="AccentBrush" Color="#2FB67C"/>
+            <SolidColorBrush x:Key="OnAccentBrush" Color="#08140F"/>
+            <SolidColorBrush x:Key="Accent2Brush" Color="#4C8DFF"/>
+            <SolidColorBrush x:Key="DangerBrush" Color="#E5484D"/>
+            <SolidColorBrush x:Key="WarnBrush" Color="#F5A524"/>
+            <SolidColorBrush x:Key="OnAirRowBrush" Color="#1F4A3A"/>
+            <SolidColorBrush x:Key="SelectedRowBrush" Color="#2B4C7E"/>
+            <!-- "on" colours (ThemeManager sets darker shades for the light theme) -->
+            <SolidColorBrush x:Key="OnBrush" Color="#FFD43B"/>
+            <SolidColorBrush x:Key="OnBgBrush" Color="#33F5C400"/>
+            <SolidColorBrush x:Key="OnRingBrush" Color="#73F5C400"/>
+            <SolidColorBrush x:Key="AnnOnBrush" Color="#FF8A3D"/>
+            <SolidColorBrush x:Key="AnnOnBgBrush" Color="#33FF8A3D"/>
+            <SolidColorBrush x:Key="AnnOnRingBrush" Color="#8CFF8A3D"/>
+            <SolidColorBrush x:Key="MuteOnBrush" Color="#FF6B6B"/>
+            <SolidColorBrush x:Key="MuteOnBgBrush" Color="#3DFF5B5B"/>
+            <SolidColorBrush x:Key="MuteOnRingBrush" Color="#E6FF5B5B"/>
+            <SolidColorBrush x:Key="RecGoBrush" Color="#E5484D"/>
+            <SolidColorBrush x:Key="RecGoTextBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="SearchOnBrush" Color="#FF5C5C"/>
+            <SolidColorBrush x:Key="SearchOnBgBrush" Color="#26FF5C5C"/>
+            <SolidColorBrush x:Key="ResetBrush" Color="#FFA94D"/>
+            <SolidColorBrush x:Key="ResetBgBrush" Color="#1AFFA94D"/>
+
+            <!-- ============ fonts ============ -->
+            <!-- WPF: "Segoe UI Variable Text, Segoe UI". MAC: the system font (San Francisco on a Mac, Segoe UI on Windows);
+                 the app sets no font family of its own. -->
+            <FontFamily x:Key="UiFont">$Default</FontFamily>
+            <!-- WPF's icon font. MAC: there is no Segoe MDL2 on a Mac (it falls back to the system font there):
+                 icons are c:Icon drawings; the key is kept for code that still names it. -->
+            <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets, $Default</FontFamily>
+
+            <!-- ============ the Fluent controls the app keeps, in the WPF app's sizes ============ -->
+            <!-- text size of check boxes, combo boxes, text boxes... (Fluent: 14; the WPF app: 13) -->
+            <x:Double x:Key="ControlContentThemeFontSize">13</x:Double>
+            <!-- a focused text box keeps a 1-pixel border (WPF: only its colour changes, to Accent2Brush) -->
+            <Thickness x:Key="TextControlBorderThemeThicknessFocused">1</Thickness>
+            <!-- grid cells have their own 10,5 padding (as in WPF), so the text of a text column has no margin of its own -->
+            <Thickness x:Key="DataGridTextColumnCellTextBlockMargin">0</Thickness>
+
+            <!-- ============ converters (the same keys as in WPF) ============ -->
+            <local:DurationConverter x:Key="Dur"/>
+            <local:ClockConverter x:Key="Clock"/>
+            <local:FileNameConverter x:Key="FileName"/>
+            <local:HexBrushConverter x:Key="HexBrush"/>
+            <local:AgoConverter x:Key="Ago"/>
+
+            <!-- ============ transport icons (the WPF app uses Segoe MDL2 glyphs, which a Mac does not have) ============ -->
+            <StreamGeometry x:Key="IconPlay">M7,4 L20,12 L7,20 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconPause">M6,4 H10 V20 H6 Z M14,4 H18 V20 H14 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconStop">M6,6 H18 V18 H6 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconPrev">M6,5 H8.5 V19 H6 Z M20,5 V19 L9.5,12 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconNext">M15.5,5 H18 V19 H15.5 Z M4,5 L14.5,12 L4,19 Z</StreamGeometry>
+            <!-- (the shapes the templates draw are in Styles/Themes.axaml: ComboChevronGeometry, SortAscendingGeometry,
+                 SortDescendingGeometry, MenuCheckGeometry, MenuChevronGeometry) -->
+
+            <!-- ============ base ============ -->
+            <!-- every window (the "Window" style in Styles/AppStyles.axaml gives all windows the same) -->
+            <ControlTheme x:Key="AppWindow" TargetType="Window" BasedOn="{StaticResource {x:Type Window}}">
+                <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                <Setter Property="FontSize" Value="13"/>
+            </ControlTheme>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

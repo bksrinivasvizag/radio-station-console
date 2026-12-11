@@ -1,0 +1,87 @@
+# Builds Radio Station Console for Windows (zip) and macOS Apple Silicon (dmg) and publishes them as a GitHub release.
+# Starts when a version tag is pushed (git tag v1.0.0 && git push origin v1.0.0), or by hand from the Actions tab.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number (e.g. 1.0.1); a draft release is made"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.v.outputs.number }}
+    steps:
+      - id: v
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then v="${{ github.event.inputs.version }}"; else v="${GITHUB_REF_NAME#v}"; fi
+          echo "number=$v" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Publish (win-x64, self-contained)
+        shell: pwsh
+        run: dotnet publish src/RadioPlayer/RadioPlayer.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ needs.version.outputs.number }} -o out/win
+      - name: Zip
+        shell: pwsh
+        run: |
+          $name = "RadioStationConsole-${{ needs.version.outputs.number }}-windows-x64.zip"
+          Compress-Archive -Path out/win/* -DestinationPath $name
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: RadioStationConsole-*-windows-x64.zip
+
+  mac:
+    needs: version
+    runs-on: macos-14   # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Publish (osx-arm64, self-contained)
+        run: dotnet publish src/RadioPlayer.Avalonia/RadioPlayer.Avalonia.csproj -c Release -r osx-arm64 --self-contained true -p:Version=${{ needs.version.outputs.number }} -o out/mac
+      - name: App bundle and disk image
+        run: bash tools/mac/make-app.sh out/mac "${{ needs.version.outputs.number }}" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/RadioStationConsole-*-mac-arm64.dmg
+
+  release:
+    needs: [version, windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ needs.version.outputs.number }}"
+          draft=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then draft="--draft"; fi
+          gh release create "v$v" files/* --title "Radio Station Console $v" --notes-file .github/release-notes.md $draft

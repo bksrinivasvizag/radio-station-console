@@ -1,0 +1,997 @@
+<!--
+    The control themes of the app (merged into App.axaml's resources).
+    WPF had styles; here every keyed WPF style is a ControlTheme with the SAME key and target type
+    (XAML: Theme="{StaticResource SmallButton}"; code: x.Theme = Ui.Theme("SmallButton")).
+    WPF triggers became nested styles: IsMouseOver -> ^:pointerover, IsPressed -> ^:pressed, IsEnabled=False -> ^:disabled,
+    IsChecked -> ^:checked, IsSelected -> ^:selected, Thumb.IsDragging -> ^:pressed, Tag="x" -> ^[Tag=x].
+    A trigger that set a part of the template (TargetName="bd") targets it with  ^... /template/ Border#bd.
+    The implicit WPF styles that drew their own template (Button, TabItem, DataGridColumnHeader, DataGridCell, ContextMenu, MenuItem)
+    are implicit ControlThemes here (x:Key="{x:Type X}"): they replace the Fluent look of that control type everywhere,
+    as the WPF ones replaced the Windows look. Brushes are DynamicResource: ThemeManager swaps them at run time.
+    (Mac: no FontFamily is set, except Consolas -> "Menlo, Consolas, monospace"; Segoe MDL2 glyph text should use c:Icon.)
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:acc="using:Avalonia.Controls.Converters">
+
+    <!-- ============ shapes the templates draw ============ -->
+    <StreamGeometry x:Key="ComboChevronGeometry">M0,0 L4,4 L8,0</StreamGeometry>
+    <StreamGeometry x:Key="SortAscendingGeometry">M0,5 L4,0 L8,5 Z</StreamGeometry>
+    <StreamGeometry x:Key="SortDescendingGeometry">M0,0 L8,0 L4,5 Z</StreamGeometry>
+    <!-- the tick of a checked menu item (WPF: the Segoe MDL2 CheckMark glyph E73E) -->
+    <StreamGeometry x:Key="MenuCheckGeometry">M1,6.5 L4.8,10.3 L12,2.5</StreamGeometry>
+    <StreamGeometry x:Key="MenuChevronGeometry">M0,0 L4,4 L0,8</StreamGeometry>
+    <acc:PlatformKeyGestureConverter x:Key="KeyGestureText"/>
+
+    <!-- ===================================================================================================================
+         implicit themes (WPF: styles without a key that had their own template)
+         =================================================================================================================== -->
+
+    <!-- ============ buttons ============ -->
+    <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="Padding" Value="12,6"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="1" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.75"/>
+        </Style>
+        <Style Selector="^:disabled /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.4"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- ============ tabs: text headers with an accent underline ============ -->
+    <ControlTheme x:Key="{x:Type TabItem}" TargetType="TabItem">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="bd" Padding="16,9" Margin="0,0,2,0" Background="Transparent"
+                        BorderThickness="0,0,0,2" BorderBrush="Transparent" Cursor="Hand">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                      FontWeight="SemiBold"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="^:selected">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="^:selected /template/ Border#bd">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- ============ data grid ============ -->
+    <!-- a column header. The divider at its right end lights up under the mouse so it is easy to find (WPF's ColumnGrip: drag it to
+         make the column wider or narrower). Avalonia's header does the resizing itself near its right edge; "Grip" is only the look. -->
+    <ControlTheme x:Key="{x:Type DataGridColumnHeader}" TargetType="DataGridColumnHeader">
+        <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Padding" Value="10,7"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <DockPanel Margin="{TemplateBinding Padding}">
+                            <!-- sorted by this column: a small arrow -->
+                            <Path Name="SortArrow" DockPanel.Dock="Right" Width="8" Height="5" Margin="6,0,4,0" Stretch="Fill"
+                                  VerticalAlignment="Center" Fill="{DynamicResource AccentBrush}" IsVisible="False"
+                                  Data="{StaticResource SortAscendingGeometry}"/>
+                            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </DockPanel>
+                    </Border>
+                    <Border Name="Grip" Width="7" HorizontalAlignment="Right" Background="Transparent"
+                            ToolTip.Tip="Drag to make the column wider or narrower · double-click to fit it to its words">
+                        <Rectangle Name="Line" Width="1" HorizontalAlignment="Center" Margin="0,8" Fill="{DynamicResource MutedBrush}" Opacity="0.45"/>
+                    </Border>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:sortascending /template/ Path#SortArrow">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="^:sortdescending /template/ Path#SortArrow">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Data" Value="{StaticResource SortDescendingGeometry}"/>
+        </Style>
+        <Style Selector="^ /template/ Border#Grip:pointerover Rectangle#Line">
+            <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="Width" Value="3"/>
+            <Setter Property="Margin" Value="0,3"/>
+        </Style>
+        <!-- (Avalonia only) the header being dragged to another place -->
+        <Style Selector="^:dragIndicator">
+            <Setter Property="Opacity" Value="0.5"/>
+        </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="{x:Type DataGridCell}" TargetType="DataGridCell">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid Name="PART_CellRoot" ColumnDefinitions="*,Auto" Background="{TemplateBinding Background}">
+                    <Border Padding="10,5">
+                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    </Border>
+                    <!-- (hidden while GridLinesVisibility is None, as in every grid of the app) -->
+                    <Rectangle Name="PART_RightGridLine" Grid.Column="1" Width="1" VerticalAlignment="Stretch"
+                               Fill="{DynamicResource BorderBrush}"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </ControlTheme>
+
+    <!-- ============ right-click and ⋯ menus: our own look in every theme ============ -->
+    <ControlTheme x:Key="{x:Type ContextMenu}" TargetType="ContextMenu">
+        <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="WindowManagerAddShadowHint" Value="False"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <!-- (the margin leaves room for the shadow) -->
+                <Border Margin="0,0,10,10" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="4" MinWidth="200" BoxShadow="1.5 2.6 14 0 #59000000">
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                        KeyboardNavigation.TabNavigation="Continue" Grid.IsSharedSizeScope="True"/>
+                    </ScrollViewer>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </ControlTheme>
+
+    <!-- a menu item: icon or tick · words · shortcut. The app has no menu bar; a submenu opens to the right if one is ever used. -->
+    <ControlTheme x:Key="{x:Type MenuItem}" TargetType="MenuItem">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Padding" Value="6,6,12,6"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Panel>
+                    <Border Name="PART_LayoutRoot" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                        <Grid ColumnDefinitions="24,*,Auto,Auto">
+                            <ContentPresenter Name="PART_IconPresenter" Content="{TemplateBinding Icon}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Path Name="Check" Data="{StaticResource MenuCheckGeometry}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6"
+                                  StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False"/>
+                            <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" Content="{TemplateBinding Header}"
+                                              ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                            <TextBlock Name="PART_InputGestureText" Grid.Column="2" Margin="18,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedBrush}"
+                                       Text="{TemplateBinding InputGesture, Converter={StaticResource KeyGestureText}}"/>
+                            <Path Name="PART_ChevronPath" Grid.Column="3" Margin="10,0,0,0" VerticalAlignment="Center"
+                                  Data="{StaticResource MenuChevronGeometry}" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.4"/>
+                        </Grid>
+                    </Border>
+                    <Popup Name="PART_Popup" Placement="RightEdgeAlignedTop" HorizontalOffset="-4" IsLightDismissEnabled="False"
+                           WindowManagerAddShadowHint="False" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}">
+                        <Border Margin="0,0,10,10" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="4" MinWidth="200" BoxShadow="1.5 2.6 14 0 #59000000">
+                            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" Grid.IsSharedSizeScope="True"/>
+                            </ScrollViewer>
+                        </Border>
+                    </Popup>
+                </Panel>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:empty /template/ Path#PART_ChevronPath">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="^:checked /template/ Path#Check">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:disabled">
+            <Style Selector="^ /template/ ContentPresenter#PART_HeaderPresenter">
+                <Setter Property="Opacity" Value="0.38"/>
+            </Style>
+            <Style Selector="^ /template/ ContentPresenter#PART_IconPresenter">
+                <Setter Property="Opacity" Value="0.38"/>
+            </Style>
+            <Style Selector="^ /template/ Path#Check">
+                <Setter Property="Opacity" Value="0.38"/>
+            </Style>
+            <Style Selector="^ /template/ TextBlock#PART_InputGestureText">
+                <Setter Property="Opacity" Value="0.38"/>
+            </Style>
+        </Style>
+        <!-- a MenuItem with Header="-" draws a separator line (as the menus' Separator) -->
+        <Style Selector="^:separator">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Height="1" Margin="6,4" Background="{DynamicResource BorderBrush}"/>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+    </ControlTheme>
+
+    <!-- ===================================================================================================================
+         keyed themes from App.xaml
+         =================================================================================================================== -->
+
+    <ControlTheme x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </ControlTheme>
+
+    <ControlTheme x:Key="TransportButton" TargetType="Button">
+        <Setter Property="Width" Value="52"/>
+        <Setter Property="Height" Value="52"/>
+        <Setter Property="Margin" Value="4,0"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Ellipse Name="bg" Fill="{TemplateBinding Background}" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1"/>
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Ellipse#bg">
+            <Setter Property="Fill" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Ellipse#bg">
+            <Setter Property="Opacity" Value="0.7"/>
+        </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="PlayButton" TargetType="Button" BasedOn="{StaticResource TransportButton}">
+        <Setter Property="Width" Value="62"/>
+        <Setter Property="Height" Value="62"/>
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
+    </ControlTheme>
+
+    <!-- the thumb of WPF's scroll bars (the app's scroll bars keep Avalonia's look: thin bars over the content that widen under the
+         mouse, as on a Mac); kept for anything that draws a thumb with this look -->
+    <ControlTheme x:Key="ThumbStyle" TargetType="Thumb">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="t" Background="{DynamicResource MutedBrush}" Opacity="0.45" CornerRadius="4" Margin="2"/>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#t">
+            <Setter Property="Opacity" Value="0.85"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- the divider at the right end of a column header, and its handle: drag it to make the column wider or narrower,
+         double-click it to fit the column to its words. It lights up under the mouse so it is easy to find.
+         (The column headers draw the same line themselves, see DataGridColumnHeader above.) -->
+    <ControlTheme x:Key="ColumnGrip" TargetType="Thumb">
+        <Setter Property="Width" Value="10"/>
+        <Setter Property="Cursor" Value="SizeWestEast"/>
+        <Setter Property="ToolTip.Tip" Value="Drag to make the column wider or narrower · double-click to fit it to its words"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="Transparent">
+                    <Rectangle Name="Line" Width="1" HorizontalAlignment="Center" Margin="0,8" Fill="{DynamicResource MutedBrush}" Opacity="0.45"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Rectangle#Line">
+            <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="Width" Value="3"/>
+            <Setter Property="Margin" Value="0,3"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Rectangle#Line">
+            <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="Width" Value="3"/>
+            <Setter Property="Margin" Value="0,3"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- ===================================================================================================================
+         keyed themes from MainWindow.xaml's Window.Resources
+         =================================================================================================================== -->
+
+    <ControlTheme x:Key="SectionTitle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </ControlTheme>
+
+    <ControlTheme x:Key="SmallButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Padding" Value="10,5"/>
+        <Setter Property="Margin" Value="0,0,6,0"/>
+    </ControlTheme>
+
+    <!-- a flat square button with one icon (WPF set the Segoe MDL2 icon font here; on a Mac the icons are c:Icon drawings) -->
+    <ControlTheme x:Key="IconButton" TargetType="Button">
+        <Setter Property="Width" Value="32"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.7"/>
+        </Style>
+        <Style Selector="^:disabled /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.4"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- an icon button that stays lit while it is on (repeat, remove played, mute) -->
+    <ControlTheme x:Key="IconToggle" TargetType="ToggleButton">
+        <Setter Property="Width" Value="32"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:checked">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+        <Style Selector="^:checked /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- ============ the player bar, styled as in BK Audio Player ============ -->
+    <!-- text that takes the colour of the button it is in (in WPF an explicit style kept the app-wide TextBlock colour away;
+         Avalonia text inherits its parent's colour anyway) -->
+    <ControlTheme x:Key="Inherit" TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </ControlTheme>
+    <ControlTheme x:Key="ModeLabel" TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Margin" Value="4,0,0,0"/>
+    </ControlTheme>
+
+    <!-- the pre-listen bar's buttons (BK Audio Player's): flat; Tag="on" = this state is on now (accent tint) -->
+    <ControlTheme x:Key="CueBtn" TargetType="Button">
+        <Setter Property="Width" Value="30"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Border Name="on" Background="{DynamicResource AccentBrush}" Opacity="0.25" CornerRadius="6" IsVisible="False"/>
+                    <Border Name="bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^[Tag=on]">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+        <Style Selector="^[Tag=on] /template/ Border#on">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.75"/>
+        </Style>
+        <Style Selector="^:disabled">
+            <Setter Property="Opacity" Value="0.35"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- the pre-listen bar's "Play in main": accent words in an accent outline -->
+    <ControlTheme x:Key="CueMainBtn" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Padding" Value="10,4"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Border Name="bd" Background="{TemplateBinding Background}" CornerRadius="6"/>
+                    <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Opacity="0.55" CornerRadius="6"/>
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.75"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- a flat icon button (heart, mute, small refresh) -->
+    <ControlTheme x:Key="BkIcon" TargetType="Button">
+        <Setter Property="Width" Value="30"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.75"/>
+        </Style>
+        <Style Selector="^:disabled /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.3"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- the Recorder's pill at the top right: "● Record", red while it records, flashing yellow while paused, flashing orange when
+         nothing has come in for a while (Tag: "" · rec · paused · silent; set by MainWindow.Recorder.cs) -->
+    <ControlTheme x:Key="RecPill" TargetType="Button">
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Foreground" Value="{DynamicResource MuteOnBrush}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Border Name="bd" CornerRadius="15" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"/>
+                    <Border Name="on" CornerRadius="15" Background="{DynamicResource MuteOnBgBrush}" BorderBrush="{DynamicResource MuteOnRingBrush}"
+                            BorderThickness="1" IsVisible="False"/>
+                    <Border Name="flash" CornerRadius="15" Background="{DynamicResource OnBgBrush}" BorderBrush="{DynamicResource OnRingBrush}"
+                            BorderThickness="1" IsVisible="False"/>
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Margin="10,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.75"/>
+        </Style>
+        <Style Selector="^[Tag=rec] /template/ Border#on">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <!-- silent: orange, flashing once a second -->
+        <Style Selector="^[Tag=silent] /template/ Border#flash">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Background" Value="{DynamicResource AnnOnBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AnnOnRingBrush}"/>
+            <Style.Animations>
+                <Animation Duration="0:0:1" IterationCount="Infinite">
+                    <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                    <KeyFrame Cue="49.9%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                    <KeyFrame Cue="50%"><Setter Property="Opacity" Value="0.2"/></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.2"/></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+        <!-- paused: yellow, flashing once a second -->
+        <Style Selector="^[Tag=paused] /template/ Border#flash">
+            <Setter Property="IsVisible" Value="True"/>
+            <Style.Animations>
+                <Animation Duration="0:0:1" IterationCount="Infinite">
+                    <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                    <KeyFrame Cue="49.9%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                    <KeyFrame Cue="50%"><Setter Property="Opacity" Value="0.15"/></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.15"/></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+        <Style Selector="^[Tag=paused]">
+            <Setter Property="Foreground" Value="{DynamicResource OnBrush}"/>
+        </Style>
+        <Style Selector="^[Tag=silent]">
+            <Setter Property="Foreground" Value="{DynamicResource AnnOnBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- the Recorder's Resume button while paused: flashing yellow (BK Audio Player's paused recorder).
+         (WPF: based on BkIcon with its own template; here BkIcon's setters are repeated.) -->
+    <ControlTheme x:Key="RecFlashIcon" TargetType="Button">
+        <Setter Property="Width" Value="30"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Border Name="bd" Background="{TemplateBinding Background}" CornerRadius="6"/>
+                    <Border Name="flash" CornerRadius="6" Background="{DynamicResource OnBgBrush}" BorderBrush="{DynamicResource OnRingBrush}"
+                            BorderThickness="1" IsVisible="False"/>
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.75"/>
+        </Style>
+        <Style Selector="^[Tag=paused] /template/ Border#flash">
+            <Setter Property="IsVisible" Value="True"/>
+            <Style.Animations>
+                <Animation Duration="0:0:1" IterationCount="Infinite">
+                    <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                    <KeyFrame Cue="49.9%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                    <KeyFrame Cue="50%"><Setter Property="Opacity" Value="0.15"/></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.15"/></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="^[Tag=paused]">
+            <Setter Property="Foreground" Value="{DynamicResource OnBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- the playlist's selection bar (several songs selected) -->
+    <ControlTheme x:Key="SelButton" TargetType="Button" BasedOn="{StaticResource BkIcon}">
+        <Setter Property="Width" Value="NaN"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </ControlTheme>
+
+    <!-- previous, stop, fade, next -->
+    <ControlTheme x:Key="BkTransport" TargetType="Button" BasedOn="{StaticResource BkIcon}">
+        <Setter Property="Width" Value="34"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </ControlTheme>
+
+    <!-- the round play button: text colour on the background colour, like BK's white button -->
+    <ControlTheme x:Key="BkPlay" TargetType="Button">
+        <Setter Property="Width" Value="44"/>
+        <Setter Property="Height" Value="44"/>
+        <Setter Property="Margin" Value="4,0"/>
+        <Setter Property="Background" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource BgBrush}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid Name="root" RenderTransformOrigin="50%,50%">
+                    <Ellipse Fill="{TemplateBinding Background}"/>
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Grid#root">
+            <Setter Property="RenderTransform" Value="scale(1.06)"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Grid#root">
+            <Setter Property="Opacity" Value="0.8"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- a mode button that lights up while it is on (shuffle, loop all, loop one, stop after each, clear at end, remove played):
+         bright yellow on a yellow tint with a ring, as BK Audio Player's mode buttons, so a mode that is on is seen at once.
+         Background and BorderBrush are the colours of the lit-up state; a theme based on this one (the announcement's) can light up
+         in its own colour (its ^:checked Foreground comes after this one's) -->
+    <ControlTheme x:Key="ModeToggle" TargetType="ToggleButton">
+        <Setter Property="MinWidth" Value="30"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Padding" Value="6,0"/>
+        <Setter Property="Margin" Value="0,0,2,0"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource OnBgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource OnRingBrush}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Border Name="hover" CornerRadius="6" Background="Transparent"/>
+                    <Border Name="on" CornerRadius="6" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1" IsVisible="False"/>
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#hover">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:checked /template/ Border#on">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <!-- (after the hover style, so a button that is on stays yellow under the mouse) -->
+        <Style Selector="^:checked">
+            <Setter Property="Foreground" Value="{DynamicResource OnBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- the Announcement button: orange while the music is lowered (BK's announcement button) -->
+    <ControlTheme x:Key="AnnounceToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource ModeToggle}">
+        <Setter Property="Background" Value="{DynamicResource AnnOnBgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource AnnOnRingBrush}"/>
+        <Style Selector="^:checked">
+            <Setter Property="Foreground" Value="{DynamicResource AnnOnBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- the mute buttons: while the sound is muted (Tag="muted") the button is red and keeps flashing, so nobody misses that
+         the station is silent (the flash is BK Audio Player's flashing pill: once a second, half on, half faint).
+         (WPF: based on BkIcon with its own template; here BkIcon's setters are repeated.) -->
+    <ControlTheme x:Key="BkMute" TargetType="Button">
+        <Setter Property="Width" Value="30"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Border Name="bd" Background="{TemplateBinding Background}" CornerRadius="6"/>
+                    <Border Name="flash" CornerRadius="6" Background="{DynamicResource MuteOnBgBrush}" BorderBrush="{DynamicResource MuteOnRingBrush}"
+                            BorderThickness="1" IsVisible="False"/>
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.75"/>
+        </Style>
+        <Style Selector="^[Tag=muted] /template/ Border#flash">
+            <Setter Property="IsVisible" Value="True"/>
+            <Style.Animations>
+                <Animation Duration="0:0:1" IterationCount="Infinite">
+                    <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                    <KeyFrame Cue="49.9%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                    <KeyFrame Cue="50%"><Setter Property="Opacity" Value="0.15"/></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.15"/></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="^[Tag=muted]">
+            <Setter Property="Foreground" Value="{DynamicResource MuteOnBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- the small box beside Fade: how long the fade takes; yellow while it is the default from Settings (Tag="def") -->
+    <ControlTheme x:Key="FadeLenChip" TargetType="Button">
+        <Setter Property="MinWidth" Value="30"/>
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="Margin" Value="-4,0,2,0"/>
+        <Setter Property="Padding" Value="6,0"/>
+        <Setter Property="FontFamily" Value="Menlo, Consolas, monospace"/>
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                        CornerRadius="6" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+        <Style Selector="^[Tag=def]">
+            <Setter Property="Foreground" Value="#FFD43B"/>
+            <Setter Property="Background" Value="#24F5C400"/>
+            <Setter Property="BorderBrush" Value="#73F5C400"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- "Between songs": teal for a crossfade, purple (Tag="gap") for a silence -->
+    <ControlTheme x:Key="TransPill" TargetType="Button">
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="Padding" Value="6,0,7,0"/>
+        <Setter Property="Margin" Value="0,0,4,0"/>
+        <Setter Property="FontFamily" Value="Menlo, Consolas, monospace"/>
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="#4DD0E1"/>
+        <Setter Property="Background" Value="#244DD0E1"/>
+        <Setter Property="BorderBrush" Value="#804DD0E1"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="13"/>
+                    <Border Name="hover" CornerRadius="13" Background="{TemplateBinding Foreground}" Opacity="0"/>
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#hover">
+            <Setter Property="Opacity" Value="0.12"/>
+        </Style>
+        <Style Selector="^[Tag=gap]">
+            <Setter Property="Foreground" Value="#B197FC"/>
+            <Setter Property="Background" Value="#24B197FC"/>
+            <Setter Property="BorderBrush" Value="#80B197FC"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- "Stop at…": red while a time is set (Tag="on") -->
+    <ControlTheme x:Key="StopAtPill" TargetType="Button">
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="Padding" Value="5,0"/>
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                        CornerRadius="11" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^[Tag=on]">
+            <Setter Property="Padding" Value="6,0,8,0"/>
+            <Setter Property="FontFamily" Value="Menlo, Consolas, monospace"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#FF8A8A"/>
+            <Setter Property="Background" Value="#21FF5B5B"/>
+            <Setter Property="BorderBrush" Value="#80FF5B5B"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- a tab button in the header of box 1 or box 2 (made in code); Tag="active" marks the open tab -->
+    <ControlTheme x:Key="BoxTab" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Padding" Value="11,6"/>
+        <Setter Property="Margin" Value="0,0,2,0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^[Tag=active]">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- cards of the top strip and the three boxes -->
+    <!-- the grips between the cards of the top strip (drag to resize, double-click to put the sizes back) -->
+    <ControlTheme x:Key="StripGrip" TargetType="Thumb">
+        <Setter Property="Cursor" Value="SizeWestEast"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="Transparent">
+                    <Border Name="Line" Width="3" Height="40" CornerRadius="2" Background="{DynamicResource MutedBrush}" Opacity="0.35"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Line">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#Line">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+    </ControlTheme>
+    <ControlTheme x:Key="StripHeightGrip" TargetType="Thumb">
+        <Setter Property="Cursor" Value="SizeNorthSouth"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="Transparent">
+                    <Border Name="Line" Width="48" Height="3" CornerRadius="2" Background="{DynamicResource MutedBrush}" Opacity="0.35"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Line">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#Line">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="Card" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="12,8"/>
+    </ControlTheme>
+    <ControlTheme x:Key="Box" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="8"/>
+    </ControlTheme>
+    <ControlTheme x:Key="Chip" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+        <Setter Property="CornerRadius" Value="4"/>
+        <Setter Property="Padding" Value="7,1"/>
+        <Setter Property="Margin" Value="0,0,6,0"/>
+    </ControlTheme>
+    <ControlTheme x:Key="ChipText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="FontSize" Value="11"/>
+    </ControlTheme>
+    <ControlTheme x:Key="BoxGrip" TargetType="Border">
+        <Setter Property="Width" Value="22"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="Cursor" Value="SizeAll"/>
+        <Setter Property="ToolTip.Tip" Value="Drag onto another box to swap the two boxes"/>
+    </ControlTheme>
+
+    <!-- an entry of the section list in the Settings window -->
+    <ControlTheme x:Key="NavItem" TargetType="ListBoxItem">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="bd" Background="Transparent" CornerRadius="6" Padding="10,6" Margin="0,1" BorderThickness="3,0,0,0" BorderBrush="Transparent">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+        </Style>
+        <Style Selector="^:selected /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+    </ControlTheme>
+    <ControlTheme x:Key="NavSub" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PageTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="19"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Margin" Value="0,0,0,2"/>
+    </ControlTheme>
+    <ControlTheme x:Key="Help" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Margin" Value="0,4,0,0"/>
+    </ControlTheme>
+</ResourceDictionary>

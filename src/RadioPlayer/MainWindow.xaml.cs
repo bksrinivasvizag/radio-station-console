@@ -1,0 +1,809 @@
+﻿using System.IO;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using RadioPlayer.Core.Audio;
+using RadioPlayer.Core.Models;
+using RadioPlayer.Core.Services;
+
+namespace RadioPlayer;
+
+public partial class MainWindow : Window
+{
+    private readonly AppSettings _settings;
+    private readonly PlayerEngine _engine;
+    private readonly PlaylistController _playlist;
+    private readonly LibraryService _library;
+    private readonly SchedulerService _scheduler;
+    private readonly ScheduleRunner _runner;
+    private readonly CartWallService _cart;
+    private readonly BroadcastLog _log;
+
+    private readonly DispatcherTimer _uiTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly Dictionary<CartPad, TrackVoice> _padVoices = new();
+    private IReadOnlyList<AudioDevice> _devices = Array.Empty<AudioDevice>();
+    private bool _loadingSettings = true;
+    private int _tick;
+    private Point _dragStart;
+    private bool _dragCandidate;
+    private bool _shuttingDown;
+
+    private static string AutosavePath => System.IO.Path.Combine(AppSettings.DataDir, "autosave.m3u8");
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        _settings = AppSettings.Load();
+        var ui = new DispatcherSynchronizationContext(Dispatcher);
+
+        _engine = new PlayerEngine
+        {
+            CrossfadeSeconds = _settings.CrossfadeSeconds,
+            DuckForCarts = _settings.DuckPlaylistForCarts,
+            DuckLevel = (float)_settings.DuckLevel,
+            MasterVolume = (float)_settings.MasterVolume
+        };
+        _playlist = new PlaylistController(_engine, _settings, ui);
+        _playlist.Folders = new FolderQueue(System.IO.Path.Combine(AppSettings.DataDir, "folder-rounds.json"));   // folders in the playlist (their rounds)
+        _library = new LibraryService();
+        _scheduler = new SchedulerService(ui);
+        _runner = new ScheduleRunner(_playlist, _engine);
+        _cart = new CartWallService();
+        _log = new BroadcastLog(_settings);
+
+        PlaylistGrid.ItemsSource = _playlist.Items;
+        ScheduleGrid.ItemsSource = _scheduler.Events;
+        PadItems.ItemsSource = _cart.Pads;
+        _playlist.Items.CollectionChanged += (_, _) => UpdatePlaylistSummary();
+
+        WireEvents(ui);
+        WireBars();
+        LoadSettingsIntoUi();
+        InitProgram(ui);
+        InitLook();
+        InitExtras();
+        InitRemote(ui);
+        InitYouTube();
+        InitLayout();
+        InitStrip();
+        InitPlayerBar();
+        InitLogs();
+        InitLevels();
+        InitRecorder();
+        AddSearchClear(SearchBox, SearchBoxHost);
+        AddSearchClear(YtBox, YtBoxHost);
+        InitFolderEntries();
+
+        Title = _settings.DisplayName;
+        DarkTitleBar.Apply(this);
+        Loaded += OnLoaded;
+        Closing += OnClosing;
+        PreviewKeyDown += Window_PreviewKeyDown;
+    }
+
+    // =================================================================== startup / shutdown
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        // First entry = whatever Windows currently uses as its default output.
+        _devices = new[] { new AudioDevice("", "Windows default output") }.Concat(PlayerEngine.GetOutputDevices()).ToList();
+        DeviceCombo.ItemsSource = _devices;
+        DeviceCombo.SelectedItem = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? "")) ?? _devices[0];
+        InitCueDevices();
+        _loadingSettings = false;
+        ApplyGlobalShortcuts();
+        RefreshRemote();
+        StartOutput();
+
+        _uiTimer.Tick += UiTimer_Tick;
+        _uiTimer.Start();
+        _searchDebounce.Tick += (_, _) => { _searchDebounce.Stop(); RunSearch(); };
+        _scheduler.Start();
+
+        RunSearch();
+        UpdatePlaylistSummary();
+        RefreshPlanned();
+        RefreshAutoToday();
+        SetStatus("Ready.");
+
+        if (File.Exists(AutosavePath))
+        {
+            try { await _playlist.AddAsync(new[] { AutosavePath }, source: "Playlist from the last session"); }
+            catch (Exception ex) { SetStatus("Could not restore the last playlist: " + ex.Message, true); }
+        }
+        _log.LogSystem($"{_settings.DisplayName} started");
+        StartUnattended();
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        // With the exit lock on, nothing closes the player until the code has been typed (Alt+F4, the X button, the taskbar...).
+        if (_exitLock.IsEnabled && !_exitAuthorized)
+        {
+            e.Cancel = true;
+            AskToExit();
+            return;
+        }
+
+        if (_engine.HasTrack && !_exitAuthorized && !_rec.IsRecording)     // a typed code is the confirmation, no second question
+        {
+            if (!Ui.Confirm(this, $"Audio is playing. Close {AppSettings.AppName} and stop the broadcast?")) { e.Cancel = true; return; }
+        }
+        if (!RecAllowClose()) { e.Cancel = true; return; }      // a recording is running: "Keep recording" / "Stop the recording and close"
+
+        _shuttingDown = true;       // from here on the Settings window closing (it closes with us) must not save or restart anything
+        try
+        {
+            StationName_LostFocus(this, new RoutedEventArgs());
+            ReadSettingsFromUi();
+            _settings.Save();
+            _scheduler.Save();
+            Directory.CreateDirectory(AppSettings.DataDir);
+            if (_playlist.Items.Count > 0) _playlist.Save(AutosavePath);
+            else if (File.Exists(AutosavePath)) File.Delete(AutosavePath);
+        }
+        catch { /* never block shutdown on a save problem */ }
+
+        _log.WriteNowPlaying(null);
+        if (_playlist.CurrentItem is { } onAir && _engine.Current is { } voice) LogSongEnd(onAir, voice.Position, "The player was closed");
+        _log.LogSystem($"{_settings.DisplayName} closed");
+        _uiTimer.Stop();
+        _autoTimer.Stop();
+        _auto.Disable();
+        _scheduler.Dispose();
+        _cueTimer.Stop();
+        _sleepTimer.Stop();
+        ReleaseGlobalShortcuts();
+        CloseYouTube();
+        RecShutdown();
+        _remote?.Dispose();
+        _remoteHost?.Dispose();
+        _cue?.Dispose();
+        _engine.Dispose();
+    }
+
+    private void StartOutput()
+    {
+        try
+        {
+            _engine.StartOutput(_settings.OutputDeviceId);
+            var name = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? ""))?.Name ?? "Windows default output";
+            OutputText.Text = "Output: " + name;
+            DeviceStatus.Text = "";
+        }
+        catch (Exception ex)
+        {
+            OutputText.Text = "No audio output";
+            DeviceStatus.Text = "Could not open this sound card: " + ex.Message;
+            SetStatus("Could not open the sound card: " + ex.Message, true);
+        }
+    }
+
+    // =================================================================== wiring
+
+    private void WireEvents(SynchronizationContext ui)
+    {
+        _playlist.NowPlayingChanged += item =>
+        {
+            ShowNowPlaying(item);
+            _log.LogTrack(item.Info, "music", SourceText(item));
+            _log.WriteNowPlaying(item.Info);
+            try { _library.RecordPlayed(item.Path); } catch { /* statistics only */ }
+            RefreshRedRows(item.Path);                // (the Library shows it red at once)
+            QueueCollectionsRefresh();
+            if (AutoScrollCheck.IsChecked == true) PlaylistGrid.ScrollIntoView(item);
+            RefreshLog();
+            RefreshPlanned();
+        };
+        _playlist.Idle += () =>
+        {
+            ShowIdle();
+            _log.WriteNowPlaying(null);
+        };
+        _playlist.Error += msg => { SetStatus(msg, true); _log.LogSystem(msg); RefreshLog(); };
+
+        _engine.CartStarted += v => ui.Post(_ =>
+        {
+            if (v.Tag is CartPad pad) pad.IsPlaying = true;
+            CartText.Text = "♪ " + System.IO.Path.GetFileNameWithoutExtension(v.Path);
+        }, null);
+        _engine.CartEnded += v => ui.Post(_ =>
+        {
+            if (v.Tag is CartPad pad) { pad.IsPlaying = false; _padVoices.Remove(pad); }
+            if (_engine.ActiveCarts == 0) CartText.Text = "";
+        }, null);
+
+        _scheduler.EventDue += ev =>
+        {
+            _log.LogSystem($"Schedule: {ev.Name}");
+            _runner.Run(ev);
+        };
+        _runner.Message += msg => { SetStatus(msg); RefreshLog(); };
+    }
+
+    private void WireBars()
+    {
+        SeekBar.Committed += v =>
+        {
+            var cur = _engine.Current;
+            if (cur != null && cur.PlayLength > TimeSpan.Zero) _engine.Seek(TimeSpan.FromSeconds(cur.PlayLength.TotalSeconds * v));
+        };
+        VolumeBar.ValueChanged += _ => ClearMute();     // sets the engine volume and the text; moving the slider also unmutes
+        CrossfadeBar.ValueChanged += v =>
+        {
+            _engine.CrossfadeSeconds = Math.Round(v * 12 * 2) / 2;   // 0–12 s in 0.5 s steps
+            CrossfadeText.Text = $"{_engine.CrossfadeSeconds:0.#} s";
+            UpdateTransButton();
+        };
+        DuckBar.ValueChanged += v =>
+        {
+            _engine.DuckLevel = (float)Math.Max(0.02, v);
+            DuckText.Text = $"{(int)Math.Round(v * 100)}%";
+        };
+    }
+
+    private void LoadSettingsIntoUi()
+    {
+        VolumeBar.Value = Math.Min(1, _settings.MasterVolume);
+        VolumeText.Text = $"{(int)Math.Round(_settings.MasterVolume * 100)}%";
+        CrossfadeBar.Value = _settings.CrossfadeSeconds / 12;
+        CrossfadeText.Text = $"{_settings.CrossfadeSeconds:0.#} s";
+        DuckBar.Value = _settings.DuckLevel;
+        DuckText.Text = $"{(int)Math.Round(_settings.DuckLevel * 100)}%";
+        DuckCheck.IsChecked = _settings.DuckPlaylistForCarts;
+        RepeatCheck.IsChecked = _settings.RepeatPlaylist;
+        QueueCheck.IsChecked = _settings.QueueMode;
+        NowPlayingFileBox.Text = _settings.NowPlayingFile ?? "";
+        NowPlayingFormatBox.Text = _settings.NowPlayingFormat;
+        FolderList.ItemsSource = _settings.LibraryFolders.ToList();
+        StationNameBox.Text = _settings.StationName;
+        ExitBlockShutdownCheck.IsChecked = _settings.ExitLockBlocksShutdown;
+        StartAutoCheck.IsChecked = _settings.StartAutoOnLaunch;
+        StartPlayCheck.IsChecked = _settings.StartPlayingOnLaunch;
+        StartWithWindowsCheck.IsChecked = StartupRegistration.IsEnabled();
+    }
+
+    private void ReadSettingsFromUi()
+    {
+        _settings.ExitLockBlocksShutdown = ExitBlockShutdownCheck.IsChecked == true;
+        _settings.StartAutoOnLaunch = StartAutoCheck.IsChecked == true;
+        _settings.StartPlayingOnLaunch = StartPlayCheck.IsChecked == true;
+        _settings.MasterVolume = VolumeBar.Value;
+        _settings.CrossfadeSeconds = _engine.CrossfadeSeconds;
+        _settings.DuckLevel = DuckBar.Value;
+        _settings.DuckPlaylistForCarts = DuckCheck.IsChecked == true;
+        _settings.RepeatPlaylist = RepeatCheck.IsChecked == true;
+        _settings.QueueMode = QueueCheck.IsChecked == true;
+        _settings.NowPlayingFile = NowPlayingFileBox.Text.Trim();
+        _settings.NowPlayingFormat = string.IsNullOrWhiteSpace(NowPlayingFormatBox.Text) ? "{artist} - {title}" : NowPlayingFormatBox.Text;
+        _settings.LibraryFolders = FolderList.Items.Cast<string>().ToList();
+    }
+
+    // =================================================================== UI refresh
+
+    private void UiTimer_Tick(object? sender, EventArgs e)
+    {
+        var now = DateTime.Now;
+        ClockText.Text = now.ToString("HH:mm:ss");
+
+        var (l, r) = _engine.Peaks;
+        if (MetersBeside) { MeterVL.Push(l); MeterVR.Push(r); }
+        else { MeterL.Push(l); MeterR.Push(r); }
+
+        var cur = _engine.Current;
+        if (cur != null)
+        {
+            var pos = cur.Position;
+            var len = cur.PlayLength;                    // (a song set to play only part: that part)
+            double part = len > TimeSpan.Zero ? pos.TotalSeconds / len.TotalSeconds : 0;
+            if (!SeekBar.IsScrubbing && len > TimeSpan.Zero) SeekBar.Value = part;
+            OnAirProgress.Value = part;
+            OnAirElapsed.Text = FormatTime(pos);
+            OnAirRemaining.Text = "-" + FormatTime(len - pos);
+            if (!SeekBar.IsScrubbing) ShowPlayerTimes(pos, len);
+            SetOnAirState(_engine.IsPaused ? "PAUSED" : "ON AIR", _engine.IsPaused ? "WarnBrush" : "DangerBrush");
+            PlayIcon.Kind = _engine.IsPlaying ? "pause" : "play";
+        }
+
+        _tick++;
+        if (_tick % 6 == 0) PlayerBarTick(now);                  // about twice a second: Stop at, the silence note, the sleep timer
+        if (_tick % 3 == 0) UpdateComingUp(now);                 // a few times a second: the "in 2:31" countdown
+        if (_tick % 12 == 0) RefreshStrip(now);                  // about every second
+        if (_tick % 60 == 0)                                     // about every 5 s
+        {
+            _playlist.RecalculateTimes();
+            RefreshNextHour();
+            RefreshTimeline();
+        }
+        if (_tick % 750 == 0) RefreshAutoToday();               // about every minute
+    }
+
+    private static string FormatTime(TimeSpan t)
+    {
+        if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : t.ToString(@"m\:ss");
+    }
+
+    private void ShowNowPlaying(PlaylistItem item)
+    {
+        NoteOnAir(item);
+        UpdatePlayerTrack(item);
+        TitleText.Text = PlayerTitleText.Text = item.Title;
+        PlayerArtistText.Text = string.IsNullOrWhiteSpace(item.Album) ? item.Artist : $"{item.Artist}  ·  {item.Album}";
+        ShowOnAirCard(item);
+        SetOnAirState("ON AIR", "DangerBrush");
+        PlayIcon.Kind = "pause";
+        Title = $"{item.Info.DisplayName} — {_settings.DisplayName}";
+    }
+
+    private void ShowIdle()
+    {
+        NoteOnAir(null);
+        UpdatePlayerTrack(null);
+        TitleText.Text = PlayerTitleText.Text = "Nothing playing";
+        ArtistText.Text = PlayerArtistText.Text = _playlist.Items.Count == 0 ? "Add songs from the left to start" : "Press play to start the playlist";
+        ShowOnAirCard(null);
+        OnAirElapsed.Text = "0:00";
+        OnAirRemaining.Text = "-0:00";
+        ShowPlayerTimes(TimeSpan.Zero, TimeSpan.Zero);
+        SeekBar.Value = OnAirProgress.Value = 0;
+        UpdateComingUp(DateTime.Now);
+        RefreshPlanned();
+        SetOnAirState("STOPPED", "MutedBrush");
+        PlayIcon.Kind = "play";
+        Title = _settings.DisplayName;
+    }
+
+    /// <summary>The red dot and ON AIR (yellow PAUSED, grey STOPPED) at the top of the On-air card.</summary>
+    private void SetOnAirState(string text, string brushKey)
+    {
+        if (OnAirText.Text == text) return;
+        OnAirText.Text = text;
+        OnAirText.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+        OnAirDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, brushKey);
+    }
+
+    /// <summary>An error the program caught at the last moment (App.CatchErrors): shown, the player goes on.</summary>
+    internal void ReportError(string message) => SetStatus(message, true);
+
+    private void SetStatus(string message, bool error = false)
+    {
+        StatusText.Text = $"{DateTime.Now:HH:mm:ss}  {message}";
+        StatusText.Foreground = (Brush)FindResource(error ? "DangerBrush" : "MutedBrush");
+    }
+
+    private void UpdatePlaylistSummary()
+    {
+        int n = _playlist.Items.Count;
+        int folders = _playlist.Items.Count(i => i.IsFolder);
+        PlaylistSummary.Text = n == 0 ? "empty"
+            : $"{n - folders} track{(n - folders == 1 ? "" : "s")}{(folders > 0 ? $" + {folders} folder{(folders == 1 ? "" : "s")}" : "")} · {FormatTime(_playlist.TotalDuration)}";
+        PlaylistHint.Visibility = n == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+
+    // =================================================================== transport
+
+    private void PlayPause_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playlist.GapUntil != null) { _log.LogAction("Play pressed during the silence: the next song starts now"); _playlist.Play(); return; }
+        if (_engine.IsPlaying) { _log.LogAction($"Pause{OnAirWords()}"); _playlist.Pause(); }
+        else if (_engine.IsPaused) { _log.LogAction($"Resume{OnAirWords()}"); _engine.Resume(); }
+        else { _log.LogAction("Play pressed"); _playlist.Play(PlaylistGrid.SelectedItem as PlaylistItem); }
+        RefreshLog();
+    }
+
+    private void Stop_Click(object sender, RoutedEventArgs e)
+    {
+        if (_engine.HasTrack) _log.LogAction($"Stop pressed{OnAirWords()}");
+        SwitchAutoOffForStop();
+        _playlist.Stop();
+        RefreshLog();
+    }
+
+    private void Next_Click(object sender, RoutedEventArgs e)
+    {
+        _log.LogAction(_engine.HasTrack ? $"Next pressed: skipped{OnAirWords()}" : "Next pressed");
+        _playlist.Next();
+        RefreshLog();
+    }
+
+    private void Prev_Click(object sender, RoutedEventArgs e)
+    {
+        _log.LogAction("Previous pressed");
+        _playlist.Previous();
+        RefreshLog();
+    }
+
+    /// <summary>" “Title”" of the song on air, for the player log.</summary>
+    private string OnAirWords() => _playlist.CurrentItem is { } c && _engine.HasTrack ? $" “{c.Title}”" : "";
+
+    // =================================================================== playlist
+
+    private async void AddFiles_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Multiselect = true,
+            Filter = "Audio files|*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.aac;*.wma;*.aif;*.aiff;*.opus|Playlists|*.m3u;*.m3u8|All files|*.*"
+        };
+        if (dlg.ShowDialog(this) == true) await AddPaths(dlg.FileNames, source: "Add files");
+    }
+
+    private async void AddFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFolderDialog { Multiselect = true };
+        if (dlg.ShowDialog(this) == true) await AddPaths(dlg.FolderNames, source: "Add folder");
+    }
+
+    /// <param name="source">Where the songs were picked from, in words (kept with each song for the logs and the On-air card).</param>
+    private async Task AddPaths(IEnumerable<string> paths, int index = -1, string source = "")
+    {
+        SetStatus("Adding tracks…");
+        try
+        {
+            int before = _playlist.Items.Count;
+            await _playlist.AddAsync(paths, index, source);
+            SetStatus($"Added {_playlist.Items.Count - before} tracks.");
+        }
+        catch (Exception ex) { SetStatus("Could not add tracks: " + ex.Message, true); }
+    }
+
+    private void Playlist_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) != null && PlaylistGrid.SelectedItem is PlaylistItem item)
+            _playlist.PlayItem(item);
+    }
+
+    private void Playlist_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Delete) { Remove_Click(sender, e); e.Handled = true; }
+        else if (e.Key == Key.Enter && PlaylistGrid.SelectedItem is PlaylistItem item) { _playlist.PlayItem(item); e.Handled = true; }
+    }
+
+
+    private void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = PlaylistGrid.SelectedItems.Cast<PlaylistItem>().Where(i => !i.IsCurrent).ToList();
+        RemoveFromPlaylist(selected);
+    }
+
+    private void Clear_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playlist.Items.Count == 0) return;
+        if (!Ui.Confirm(this, "Remove all tracks from the playlist?")) return;
+        RememberRemoval();
+        _playlist.Clear();
+        AfterRemoval("The playlist was cleared");
+    }
+
+    private void MoveUp_Click(object sender, RoutedEventArgs e) => MoveSelected(-1);
+    private void MoveDown_Click(object sender, RoutedEventArgs e) => MoveSelected(+1);
+
+    private void MoveSelected(int delta)
+    {
+        if (PlaylistGrid.SelectedItem is not PlaylistItem item) return;
+        int from = _playlist.Items.IndexOf(item);
+        _playlist.Move(from, from + delta);
+        PlaylistGrid.SelectedItem = item;
+        PlaylistGrid.ScrollIntoView(item);
+    }
+
+    private async void OpenPlaylist_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Filter = "Playlists|*.m3u;*.m3u8" };
+        if (dlg.ShowDialog(this) != true) return;
+        _playlist.Stop();
+        _playlist.Clear();
+        await AddPaths(new[] { dlg.FileName }, source: $"Playlist file “{System.IO.Path.GetFileName(dlg.FileName)}”");
+    }
+
+    private void SavePlaylist_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog { Filter = "M3U playlist|*.m3u8", FileName = "playlist.m3u8" };
+        if (dlg.ShowDialog(this) != true) return;
+        try { _playlist.Save(dlg.FileName); SetStatus("Playlist saved."); }
+        catch (Exception ex) { SetStatus("Could not save: " + ex.Message, true); }
+    }
+
+    // =================================================================== library
+
+    private void Search_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        MarkSearch(SearchBox, SearchGlyph, SearchBox.Text.Length > 0);
+        _searchDebounce.Stop();
+        _searchDebounce.Start();
+    }
+
+    /// <summary>
+    /// A search box with words in it turns red, with bold words and a red magnifier (as in BK Audio Player), so it is seen at once
+    /// that the list below shows only what matches.
+    /// </summary>
+    internal static void MarkSearch(TextBox box, FrameworkElement? icon, bool on)
+    {
+        if (on)
+        {
+            box.SetResourceReference(Control.BorderBrushProperty, "SearchOnBrush");
+            box.SetResourceReference(Control.BackgroundProperty, "SearchOnBgBrush");
+            box.SetResourceReference(Control.ForegroundProperty, "SearchOnBrush");
+            box.FontWeight = FontWeights.SemiBold;
+        }
+        else
+        {
+            box.ClearValue(Control.BorderBrushProperty);
+            box.ClearValue(Control.BackgroundProperty);
+            box.ClearValue(Control.ForegroundProperty);
+            box.ClearValue(Control.FontWeightProperty);
+        }
+        // (an Icon's and a TextBlock's Foreground are both the text colour property)
+        icon?.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, on ? "SearchOnBrush" : "MutedBrush");
+    }
+
+    private void RunSearch()
+    {
+        try
+        {
+            var q = BuildQuery();
+            IReadOnlyList<LibraryTrack> results;
+            bool history = ScopeColl is "recent" or "most";
+            if (history)
+            {
+                // the play history keeps its own order; the search words and filters still apply
+                var terms = (q.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                results = CollTracks(ScopeColl).Where(t =>
+                    (q.Kind == null || t.Kind == q.Kind) && PassesListFilters(t, q, _catById) && (!q.OnlyBookmarked || t.Bookmarked) &&
+                    terms.All(w => $"{t.Title} {t.Artist} {t.Album} {t.Genre}".Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
+            }
+            else results = _library.Search(q);
+            ColorRows(results);
+            NoteRedRows(results);
+            LibraryGrid.ItemsSource = results;
+            ShowLibraryHints(q, results.Count, history);
+            int total = _library.Count();
+            int unticked = _settings.LibraryUntickedFolders.Count;
+            LibraryStatus.Text = total == 0
+                ? "The library is empty. Press + Add folder, or Import…"
+                : $"{results.Count} shown · {total} in library" + (unticked > 0 ? $" · {unticked} folder(s) unticked" : "");
+            ReloadFolderTreeIfChanged(total);
+            UpdateScopeChip();
+        }
+        catch (Exception ex) { LibraryStatus.Text = "Library error: " + ex.Message; }
+        QueueCollectionsRefresh();                 // (Favourites, Recent and Most played follow the Library)
+    }
+
+    private IEnumerable<string> SelectedLibraryPaths()
+        => LibraryGrid.SelectedItems.Cast<TrackInfo>().Select(t => t.Path);
+
+    private async void LibraryAdd_Click(object sender, RoutedEventArgs e) => await AddPaths(SelectedLibraryPaths().ToList(), source: LibrarySource());
+
+    private async void LibraryPlayNext_Click(object sender, RoutedEventArgs e)
+    {
+        var paths = SelectedLibraryPaths().ToList();
+        if (paths.Count == 0) return;
+        await _playlist.InsertAfterCurrentAsync(paths, LibrarySource());
+        SetStatus($"Queued {paths.Count} track(s) to play next.");
+    }
+
+    private async void Library_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) == null) return;
+        await AddPaths(SelectedLibraryPaths().ToList(), source: LibrarySource());
+    }
+
+    private void Library_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragCandidate = FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) != null;
+        _dragStart = e.GetPosition(null);
+    }
+
+    private void Library_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_dragCandidate || e.LeftButton != MouseButtonState.Pressed) { _dragCandidate = false; return; }
+        var d = e.GetPosition(null) - _dragStart;
+        if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _dragCandidate = false;
+        var paths = SelectedLibraryPaths().ToArray();
+        if (paths.Length == 0) return;
+        var data = new DataObject(DataFormats.FileDrop, paths);
+        data.SetData(SourceFormat, LibrarySource());
+        DragDrop.DoDragDrop(LibraryGrid, data, DragDropEffects.Copy);
+    }
+
+    // =================================================================== cart wall
+
+    private void Pad_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is CartPad pad) TriggerPad(pad);
+    }
+
+    private void TriggerPad(CartPad pad)
+    {
+        if (pad.IsEmpty) return;
+        if (_padVoices.TryGetValue(pad, out var running))
+        {
+            _engine.StopCart(running);        // second press stops it
+            return;
+        }
+        try
+        {
+            var voice = _engine.PlayCart(pad.Path, 1f, pad);
+            _padVoices[pad] = voice;
+            _log.LogTrack(TrackInfo.Read(pad.Path), "jingle", "Jingle pad");
+        }
+        catch (Exception ex) { SetStatus($"Cannot play {pad.Title}: {ex.Message}", true); }
+    }
+
+    private void Pad_Drop(object sender, DragEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is CartPad pad &&
+            e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0 && TrackInfo.IsAudioFile(files[0]))
+            _cart.Assign(pad, files[0]);
+    }
+
+    private void PadAssign_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not CartPad pad) return;
+        var dlg = new OpenFileDialog { Filter = "Audio files|*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.aac;*.wma|All files|*.*" };
+        if (dlg.ShowDialog(this) == true) _cart.Assign(pad, dlg.FileName);
+    }
+
+    private void PadRename_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not CartPad pad || pad.IsEmpty) return;
+        var name = PromptWindow.Ask(this, "Rename pad", "Pad label", pad.Title);
+        if (name != null) { pad.Title = name.Trim(); _cart.Save(); }
+    }
+
+    private void PadClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is CartPad pad) _cart.Clear(pad);
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.FocusedElement is TextBox) return;
+        // Ctrl+V with YouTube links copied: the YouTube tab reads them (as BK Audio Player's "Add from YouTube")
+        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && YtPasteFromClipboard()) { e.Handled = true; return; }
+        if (e.Key is >= Key.F1 and <= Key.F12)
+        {
+            int index = (e.Key - Key.F1) + (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 12 : 0);
+            if (index < _cart.Pads.Count) { TriggerPad(_cart.Pads[index]); e.Handled = true; }
+        }
+    }
+
+    // =================================================================== scheduler
+
+    private void ScheduleAdd_Click(object sender, RoutedEventArgs e)
+    {
+        var ev = new ScheduledEvent();
+        var dlg = new EventEditorWindow(ev) { Owner = this };
+        if (dlg.ShowDialog() == true) { _scheduler.Events.Add(ev); _scheduler.Save(); }
+    }
+
+    private void ScheduleEdit_Click(object sender, RoutedEventArgs e)
+    {
+        if (ScheduleGrid.SelectedItem is not ScheduledEvent ev) return;
+        var dlg = new EventEditorWindow(ev) { Owner = this };
+        if (dlg.ShowDialog() == true) { ev.LastRun = null; _scheduler.Save(); }
+    }
+
+    private void Schedule_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) != null) ScheduleEdit_Click(sender, e);
+    }
+
+    private void ScheduleDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (ScheduleGrid.SelectedItem is not ScheduledEvent ev) return;
+        if (!Ui.Confirm(this, $"Delete \"{ev.Name}\"?")) return;
+        _scheduler.Events.Remove(ev);
+        _scheduler.Save();
+    }
+
+    private void ScheduleRun_Click(object sender, RoutedEventArgs e)
+    {
+        if (ScheduleGrid.SelectedItem is ScheduledEvent ev) _runner.Run(ev);
+    }
+
+    private void ScheduleEnabled_Click(object sender, RoutedEventArgs e) => _scheduler.Save();
+
+    // =================================================================== settings
+
+    private void Device_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingSettings || DeviceCombo.SelectedItem is not AudioDevice dev) return;
+        _settings.OutputDeviceId = string.IsNullOrEmpty(dev.Id) ? null : dev.Id;
+        StartOutput();
+    }
+
+    private void Options_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) return;
+        ReadSettingsFromUi();
+        _engine.DuckForCarts = _settings.DuckPlaylistForCarts;
+        _settings.Save();
+    }
+
+    private void Options_LostFocus(object sender, RoutedEventArgs e) => Options_Click(sender, e);
+
+    private void NowPlayingBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog { Filter = "Text file|*.txt|All files|*.*", FileName = "nowplaying.txt" };
+        if (dlg.ShowDialog(this) != true) return;
+        NowPlayingFileBox.Text = dlg.FileName;
+        Options_Click(sender, e);
+    }
+
+    private void NowPlayingOff_Click(object sender, RoutedEventArgs e)
+    {
+        NowPlayingFileBox.Text = "";
+        Options_Click(sender, e);
+    }
+
+    private void LibFolderAdd_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFolderDialog();
+        if (dlg.ShowDialog(this) != true) return;
+        var folders = FolderList.Items.Cast<string>().ToList();
+        if (!folders.Contains(dlg.FolderName, StringComparer.OrdinalIgnoreCase)) folders.Add(dlg.FolderName);
+        FolderList.ItemsSource = folders;
+        Options_Click(sender, e);
+        RefreshFolderChecks();
+        SetStatus($"Folder added: {dlg.FolderName}. Press Rescan (the round arrow in the Library tab) to read its songs.");
+    }
+
+    private void LibFolderRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (FolderList.SelectedItem is not string folder) return;
+        FolderList.ItemsSource = FolderList.Items.Cast<string>().Where(f => f != folder).ToList();
+        _settings.LibraryUntickedFolders.RemoveAll(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase));
+        Options_Click(sender, e);
+        RefreshFolderChecks();
+        RunSearch();
+    }
+
+    private async void Scan_Click(object sender, RoutedEventArgs e)
+    {
+        var folders = FolderList.Items.Cast<string>().ToList();
+        if (folders.Count == 0) { SetStatus("Add a music folder first.", true); return; }
+        ScanButton.IsEnabled = LibRescanButton.IsEnabled = false;
+        var progress = new Progress<string>(f => LibraryStatus.Text = "Scanning… " + System.IO.Path.GetFileName(f));
+        try
+        {
+            SetStatus("Scanning the music library…");
+            int changed = await _library.ScanAsync(folders, progress);
+            SetStatus($"Library scan finished: {changed} track(s) added, updated or removed.");
+            RefreshFolderChecks();
+            RunSearch();
+        }
+        catch (Exception ex) { SetStatus("Library scan failed: " + ex.Message, true); }
+        finally { ScanButton.IsEnabled = LibRescanButton.IsEnabled = true; }
+    }
+
+    private void OpenLogs_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(AppSettings.LogDir);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppSettings.LogDir) { UseShellExecute = true });
+    }
+
+    // =================================================================== helpers
+
+    private static T? FindAncestor<T>(DependencyObject? d) where T : DependencyObject
+    {
+        while (d != null)
+        {
+            if (d is T t) return t;
+            d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+        }
+        return null;
+    }
+}
+
+

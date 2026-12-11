@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14181f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>{{TITLE}}</title>
+<link rel="icon" type="image/png" sizes="64x64" href="/icon-64.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<!-- Phone / tablet remote for Radio Station Console. Everything is driven by app.js; the player pushes its state live (/api/events). -->
+<div id="app">
+  <header class="top">
+    <div class="brand"><img class="logo" src="/icon-192.png" alt=""><h1 id="appTitle">{{TITLE}}</h1></div>
+    <span id="conn" class="conn off" title="Not connected"></span>
+  </header>
+  <div id="banner" class="banner" hidden>Connection lost - reconnecting...</div>
+
+  <main>
+    <!-- NOW PLAYING -->
+    <section class="card now" aria-label="Now playing">
+      <div class="badge stopped" id="badge">Stopped</div>
+      <div class="np-title" id="npTitle">Connecting...</div>
+      <div class="np-artist" id="npArtist"></div>
+      <input type="range" id="seek" class="seek" min="0" max="1000" value="0" aria-label="Position" disabled>
+      <div class="times"><span id="cur">0:00</span><span id="left"></span></div>
+
+      <div class="transport">
+        <button class="t-sm" data-cmd="seekby" data-v="-10" id="bBack" aria-label="Back 10 seconds"></button>
+        <button class="t-md" data-cmd="prev" id="bPrev" aria-label="Previous"></button>
+        <button class="t-lg" data-cmd="playpause" id="bPlay" aria-label="Play or pause"></button>
+        <button class="t-md" data-cmd="next" id="bNext" aria-label="Next"></button>
+        <button class="t-sm" data-cmd="seekby" data-v="10" id="bFwd" aria-label="Forward 10 seconds"></button>
+      </div>
+
+      <div class="chips">
+        <button class="chip" id="bStop" aria-label="Stop"><span class="ico"></span>Stop</button>
+        <button class="chip" id="bFade" aria-label="Fade out and stop"><span class="ico"></span>Fade out</button>
+        <button class="chip" id="bShuffle" aria-label="Shuffle the waiting songs"><span class="ico"></span>Shuffle</button>
+        <button class="chip" id="bLoop" aria-label="Repeat the playlist" aria-pressed="false"><span class="ico"></span>Repeat</button>
+      </div>
+
+      <div class="volrow">
+        <button class="iconbtn" id="bMute" aria-label="Mute"></button>
+        <input type="range" id="vol" min="0" max="100" value="80" aria-label="Volume">
+        <span id="volNum" class="volnum">80</span>
+      </div>
+    </section>
+
+    <!-- AUTO MODE -->
+    <section class="card auto">
+      <label class="switch">
+        <input type="checkbox" id="autoSw">
+        <span class="track"><span class="knob"></span></span>
+        <span class="switch-text"><b>Auto mode</b><small id="autoText">Plays the day's schedule by itself</small></span>
+      </label>
+    </section>
+
+    <!-- UP NEXT -->
+    <section class="card next" id="nextCard" hidden>
+      <h2>Up next</h2>
+      <div id="nextList" class="list compact"></div>
+    </section>
+
+    <!-- QUEUE / LIBRARY -->
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="queue" class="on" aria-selected="true">Queue <span id="qCount" class="count"></span></button>
+      <button role="tab" data-tab="library" aria-selected="false">Library</button>
+      <button role="tab" data-tab="youtube" aria-selected="false">YouTube</button>
+    </nav>
+
+    <section class="view on" data-view="queue">
+      <div class="pane-head">
+        <button class="btn small" id="qFind">Go to playing</button>
+        <span class="grow"></span>
+        <button class="btn small danger" id="qClear">Clear queue</button>
+      </div>
+      <div id="qList" class="list"></div>
+      <button class="btn wide" id="qMore" hidden>Show more</button>
+    </section>
+
+    <section class="view" data-view="library">
+      <div class="search">
+        <input id="libQ" type="search" placeholder="Search title, artist or album" autocomplete="off" enterkeyhint="search" aria-label="Search the library">
+      </div>
+      <div id="libInfo" class="muted pane-info"></div>
+      <div id="libList" class="list"></div>
+    </section>
+
+    <section class="view" data-view="youtube">
+      <div class="search">
+        <textarea id="ytText" rows="3" placeholder="Paste YouTube links here (videos, Shorts, whole playlists, a channel’s live page)" aria-label="YouTube links"></textarea>
+      </div>
+      <div class="pane-head yt-row">
+        <select id="ytMode" aria-label="What the videos become">
+          <option value="play">Play (kept for a while)</option>
+          <option value="download">Download (kept in the save folder)</option>
+        </select>
+        <select id="ytWhere" aria-label="Where they go">
+          <option value="end">End of the queue</option>
+          <option value="next">After the current song</option>
+        </select>
+      </div>
+      <button class="btn wide" id="ytAdd">Add to the queue</button>
+      <div class="muted pane-info">In the YouTube app tap Share → Copy link, then paste it here. Each song goes into the queue when it has been downloaded on the player; a live stream plays from the internet.</div>
+    </section>
+  </main>
+</div>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-box" role="dialog" aria-modal="true">
+    <div class="sheet-title" id="sheetTitle"></div>
+    <div class="sheet-sub" id="sheetSub"></div>
+    <div id="sheetBody" class="sheet-body"></div>
+    <button class="sheet-cancel" id="sheetCancel">Cancel</button>
+  </div>
+</div>
+<div id="gone" class="gone" hidden>
+  <div><h2>The remote key is missing or was changed</h2><p>On the PC, open Radio Station Console, go to its remote control settings and scan the QR code again.</p></div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>

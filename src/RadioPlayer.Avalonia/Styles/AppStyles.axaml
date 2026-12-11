@@ -1,0 +1,208 @@
+<!--
+    The app-wide styles (WPF: App.xaml's styles without a key that only set properties) and the DataGridRow state classes.
+    Only properties that no ControlTheme of the same control type sets go here: in Avalonia a style beats a control theme,
+    so a "Button" style here would overrule IconButton, BkIcon... (the Button look is the implicit theme in Themes.axaml).
+-->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ============ base ============ -->
+    <Style Selector="Window">
+        <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <!-- (WPF's app-wide TextBlock style set TextBrush on every TextBlock; here text inherits the window's TextBrush, or the colour of
+         the button or row it is in) -->
+    <Style Selector="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <!-- as compact as the WPF check boxes (Fluent's are 32 high) -->
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Padding" Value="6,0,0,0"/>
+    </Style>
+    <Style Selector="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Padding" Value="6,0,0,0"/>
+    </Style>
+    <Style Selector="Label">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+    </Style>
+    <Style Selector="ToolTip">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+    </Style>
+    <!-- no focus rectangle on buttons, toggles, grid cells and rows, menu items (WPF: FocusVisualStyle = null) -->
+    <Style Selector="Button, ToggleButton, DataGridCell, DataGridRow, MenuItem">
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    </Style>
+
+    <!-- ============ text input (Fluent's TextBox, in the app's colours; its hover / focus / disabled colours come from the
+         Fluent keys ThemeManager sets: focused = Accent2Brush border) ============ -->
+    <Style Selector="TextBox">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource Accent2Brush}"/>
+        <Setter Property="Padding" Value="8,5"/>
+        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="MinHeight" Value="0"/>
+    </Style>
+    <!-- (WPF's PasswordBox is a TextBox with PasswordChar in Avalonia: the same style) -->
+
+    <!-- ============ combo box (Fluent's, in the app's colours and sizes; WPF combo boxes stretch to their cell) ============ -->
+    <Style Selector="ComboBox">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <!-- (the arrow has a column of its own, so no right padding for it) -->
+        <Setter Property="Padding" Value="8,5,0,5"/>
+        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="VerticalAlignment" Value="Stretch"/>
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+    </Style>
+    <!-- (the drop-down list's colours: the Fluent keys ComboBoxDropDownBackground / ...BorderBrush, which ThemeManager sets) -->
+    <Style Selector="ComboBoxItem">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Padding" Value="8,5"/>
+    </Style>
+    <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+    </Style>
+    <Style Selector="ComboBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SelectedRowBrush}"/>
+    </Style>
+
+    <!-- ============ tabs (the TabItem look is the implicit theme in Themes.axaml) ============ -->
+    <Style Selector="TabControl">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+    </Style>
+
+    <!-- ============ data grid ============ -->
+    <Style Selector="DataGrid">
+        <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="GridLinesVisibility" Value="None"/>
+        <Setter Property="HeadersVisibility" Value="Column"/>
+        <Setter Property="AutoGenerateColumns" Value="False"/>
+        <Setter Property="IsReadOnly" Value="True"/>
+        <Setter Property="SelectionMode" Value="Extended"/>
+        <!-- WPF's defaults: columns can be dragged to another place, resized and sorted by a click on the header -->
+        <Setter Property="CanUserReorderColumns" Value="True"/>
+        <Setter Property="CanUserResizeColumns" Value="True"/>
+        <Setter Property="CanUserSortColumns" Value="True"/>
+        <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+    </Style>
+    <!-- the text of a text column: no margin of its own (the cell has 10,5 padding, as in WPF) -->
+    <Style Selector="DataGridCell > TextBlock">
+        <Setter Property="Margin" Value="0"/>
+    </Style>
+
+    <!-- ============ data grid rows: hover / selected, then the state classes GridRowStyler sets (listed in App.axaml).
+         Later styles win, as later WPF triggers did. ============ -->
+    <Style Selector="DataGridRow">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style Selector="DataGridRow:pointerover /template/ Rectangle#BackgroundRectangle">
+        <Setter Property="Fill" Value="{DynamicResource Panel2Brush}"/>
+        <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="DataGridRow:selected /template/ Rectangle#BackgroundRectangle">
+        <Setter Property="Fill" Value="{DynamicResource SelectedRowBrush}"/>
+        <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <!-- library: a frozen track (Enabled off) / YouTube: a result that cannot be saved -->
+    <Style Selector="DataGridRow.disabled, DataGridRow.frozen">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+    </Style>
+    <!-- playlist: already played -->
+    <Style Selector="DataGridRow.played">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+    </Style>
+    <!-- library: played in the last hour (Settings › Library): red -->
+    <Style Selector="DataGridRow.recent">
+        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+    <!-- playlist: the file is missing -->
+    <Style Selector="DataGridRow.missing">
+        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+    <!-- playlist: on air now (stays green when selected or under the mouse, as in WPF) -->
+    <Style Selector="DataGridRow.current">
+        <Setter Property="Background" Value="{DynamicResource OnAirRowBrush}"/>
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="DataGridRow.current /template/ Rectangle#BackgroundRectangle">
+        <Setter Property="Opacity" Value="0"/>
+    </Style>
+
+    <Style Selector="ListBox">
+        <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <!-- as compact as WPF's list rows (Fluent's are 12,9,12,12) -->
+    <Style Selector="ListBoxItem">
+        <Setter Property="Padding" Value="4,1"/>
+    </Style>
+
+    <!-- ============ menus (ContextMenu and MenuItem looks are implicit themes in Themes.axaml) ============ -->
+    <!-- the line between groups of menu items -->
+    <Style Selector="ContextMenu > Separator, MenuItem > Separator">
+        <Setter Property="Height" Value="1"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Margin" Value="6,4"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Background" Value="{DynamicResource BorderBrush}"/>
+    </Style>
+
+    <!-- ============ style classes of the first Avalonia start, kept for code that uses them ============ -->
+    <Style Selector="TextBlock.muted">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.section">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.small">
+        <Setter Property="Padding" Value="10,5"/>
+        <Setter Property="Margin" Value="0,0,6,0"/>
+    </Style>
+    <Style Selector="Button.accent">
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.transport">
+        <Setter Property="Width" Value="52"/>
+        <Setter Property="Height" Value="52"/>
+        <Setter Property="CornerRadius" Value="26"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Margin" Value="4,0"/>
+    </Style>
+    <Style Selector="Button.play">
+        <Setter Property="Width" Value="62"/>
+        <Setter Property="Height" Value="62"/>
+        <Setter Property="CornerRadius" Value="31"/>
+    </Style>
+    <Style Selector="PathIcon">
+        <Setter Property="Width" Value="18"/>
+        <Setter Property="Height" Value="18"/>
+    </Style>
+</Styles>

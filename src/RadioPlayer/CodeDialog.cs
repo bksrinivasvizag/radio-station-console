@@ -1,0 +1,94 @@
+using System.Windows;
+using System.Windows.Controls;
+using RadioPlayer.Core.Services;
+
+namespace RadioPlayer;
+
+/// <summary>Asks for the exit code (hidden typing) and runs the check/retry loop around <see cref="ExitLock"/>.</summary>
+public static class CodeDialog
+{
+    /// <summary>One password box. Returns null when cancelled.</summary>
+    public static string? Ask(Window? owner, string title, string message, string okText = "OK")
+    {
+        var box = new PasswordBox { Margin = new Thickness(0, 8, 0, 0) };
+        var ok = Ui.Button(okText, null, primary: true, minWidth: 90);
+        ok.IsDefault = true;
+        ok.Margin = new Thickness(0);
+        var cancel = Ui.Button("Cancel", null, minWidth: 80);
+        cancel.IsCancel = true;
+
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(Ui.Text(message));
+        panel.Children.Add(box);
+        panel.Children.Add(Ui.ButtonBar(cancel, ok));
+
+        var win = Ui.Dialog(owner, title, 420, 190, panel, resizable: false);
+        win.SizeToContent = SizeToContent.Height;
+        ok.Click += (_, _) => win.DialogResult = true;
+        win.Loaded += (_, _) => box.Focus();
+        return win.ShowDialog() == true ? box.Password : null;
+    }
+
+    /// <summary>Two boxes (code and repeat). Returns null when cancelled; keeps asking until the two match.</summary>
+    public static string? AskNew(Window? owner, string title, string message)
+    {
+        var first = new PasswordBox { Margin = new Thickness(0, 8, 0, 8) };
+        var second = new PasswordBox();
+        var error = Ui.Text("", size: 12);
+        error.Foreground = Ui.Brush("DangerBrush");
+        error.Margin = new Thickness(0, 8, 0, 0);
+        var ok = Ui.Button("Set code", null, primary: true, minWidth: 90);
+        ok.IsDefault = true;
+        ok.Margin = new Thickness(0);
+        var cancel = Ui.Button("Cancel", null, minWidth: 80);
+        cancel.IsCancel = true;
+
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(Ui.Text(message));
+        panel.Children.Add(Ui.Text($"New code (at least {ExitLock.MinLength} characters)", muted: true, size: 12));
+        panel.Children.Add(first);
+        panel.Children.Add(Ui.Text("Type it again", muted: true, size: 12));
+        panel.Children.Add(second);
+        panel.Children.Add(error);
+        panel.Children.Add(Ui.ButtonBar(cancel, ok));
+
+        var win = Ui.Dialog(owner, title, 440, 300, panel, resizable: false);
+        win.SizeToContent = SizeToContent.Height;
+        ok.Click += (_, _) =>
+        {
+            if (first.Password.Length < ExitLock.MinLength) { error.Text = $"The code needs at least {ExitLock.MinLength} characters."; return; }
+            if (first.Password != second.Password) { error.Text = "The two codes are not the same."; return; }
+            win.DialogResult = true;
+        };
+        win.Loaded += (_, _) => first.Focus();
+        return win.ShowDialog() == true ? first.Password : null;
+    }
+
+    /// <summary>
+    /// Ask for the code until it is right or the user gives up. Returns true when the code was right
+    /// (or no lock is set). <paramref name="onRefused"/> is told about every wrong try, for the log.
+    /// </summary>
+    public static bool Verify(Window? owner, ExitLock gate, string title, string message, string okText = "OK", Action<string>? onRefused = null)
+    {
+        while (true)
+        {
+            if (!gate.IsEnabled) return true;
+            var code = Ask(owner, title, message, okText);
+            if (code == null) return false;
+
+            var result = gate.Verify(code);
+            if (result.Ok) return true;
+
+            if (result.LockedOut)
+            {
+                onRefused?.Invoke($"Wrong exit code, locked for {result.Wait.TotalSeconds:0} s");
+                Ui.Warn(owner, $"That is not the code, and there have been too many tries.\nWait {result.Wait.TotalSeconds:0} seconds before trying again.", title);
+            }
+            else
+            {
+                onRefused?.Invoke("Wrong exit code");
+                Ui.Warn(owner, $"That is not the code. {result.TriesLeft} more {(result.TriesLeft == 1 ? "try" : "tries")} before a waiting time.", title);
+            }
+        }
+    }
+}

@@ -1,0 +1,2084 @@
+<!--
+    Radio Station Console's main window (the Avalonia port of src\RadioPlayer\MainWindow.xaml; the C# is in the MainWindow.*.cs files).
+    This file is written by build.ps1 from four parts: main-1-shell (the window, the top strip, the three boxes, the status bar and
+    the parking grid), main-2-playerbox (what is inside the player box), main-3-panels (the tab pages) and main-4-settings (the
+    Settings pages). The WPF Window.Resources are in App.axaml and Styles/*.axaml, with the same keys.
+
+    BINDINGS (the same in every part): reflection bindings, as WPF's. The project sets AvaloniaUseCompiledBindingsByDefault=false,
+    so no x:DataType and no x:CompileBindings anywhere; DataTemplates bind by name at run time. WPF ElementName bindings are
+    written {Binding #Name.Property}; RelativeSource AncestorType=Window is {Binding $parent[Window].Property}.
+    EVENTS: WPF Preview* events are written as the bubbling Avalonia event (GUIDE's event table); the window's own tunnelling
+    handlers are wired in MainWindow.axaml.cs.
+-->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:RadioPlayer.Controls"
+        xmlns:local="using:RadioPlayer"
+        x:Class="RadioPlayer.MainWindow" Theme="{StaticResource AppWindow}"
+        Title="Radio Station Console (Brahmakumaris)" Width="1480" Height="900" MinWidth="1180" MinHeight="700"
+        Icon="/Assets/logo-256.png"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ===================================================== TOP STRIP: clock, last track, on air, coming up next -->
+        <!-- (the cards can be made wider or narrower by dragging the gaps, and the strip taller by dragging under it: MainWindow.TopStrip.cs) -->
+        <Grid x:Name="TopStrip" Grid.Row="0" Margin="12,10,12,0" Height="118">
+            <!-- MAC: Avalonia cannot name a ColumnDefinition (x:Name needs a control). WPF's ClockColumn, LastColumn, OnAirColumn,
+                 NextColumn and SideColumn are TopStrip.ColumnDefinitions[0], [2], [4], [6] and [8] (MainWindow.TopStrip.cs). -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="0.6*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="1*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="1.75*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="1*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="196"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- clock -->
+            <Border x:Name="ClockCard" Grid.Column="0" Theme="{StaticResource Card}" c:Vis.Option="Levels|Clock and date">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="DateText" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="ClockText" Grid.Row="1" Text="00:00:00" FontSize="33" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="NextEventText" Grid.Row="2" Foreground="{DynamicResource Accent2Brush}" FontSize="12"
+                               TextTrimming="CharacterEllipsis" Text="No timed events"/>
+                </Grid>
+            </Border>
+
+            <!-- last track -->
+            <Border x:Name="LastCard" Grid.Column="2" Theme="{StaticResource Card}" c:Vis.Option="Now playing|Last track card">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <TextBlock x:Name="LastTimeText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                        <TextBlock Text="LAST TRACK" Theme="{StaticResource SectionTitle}"/>
+                    </DockPanel>
+                    <TextBlock x:Name="LastTitleText" Grid.Row="1" Text="—" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="LastArtistText" Grid.Row="2" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <Border x:Name="LastLengthChip" Theme="{StaticResource Chip}" IsVisible="False">
+                            <TextBlock x:Name="LastLengthText" Theme="{StaticResource ChipText}"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- on air: red dot and ON AIR, where the song came from, title and artist, the song's waveform as its progress, times -->
+            <Grid x:Name="OnAirCard" Grid.Column="4">
+                <Border CornerRadius="10" Background="{DynamicResource PanelBrush}"/>
+                <Border CornerRadius="10" Background="{DynamicResource AccentBrush}" Opacity="0.08"/>
+                <Border CornerRadius="10" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Opacity="0.55"/>
+                <Grid Margin="12,8,12,7">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <StackPanel x:Name="OnAirBadge" Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" c:Vis.Option="Now playing|On-air badge">
+                            <Ellipse x:Name="OnAirDot" Width="8" Height="8" Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="OnAirText" Text="STOPPED" Margin="6,0,0,0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="CartText" DockPanel.Dock="Left" Margin="10,0,0,0" FontSize="11" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                        <TextBlock x:Name="AutoText" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextAlignment="Right"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" c:Vis.Option="Now playing|Where the song came from"/>
+                    </DockPanel>
+                    <DockPanel Grid.Row="1" Margin="0,3,0,0">
+                        <TextBlock x:Name="TitleText" Text="Nothing playing" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis"
+                                   MaxWidth="460" DockPanel.Dock="Left"/>
+                        <TextBlock x:Name="ArtistText" Text="Add tracks to the playlist and press play" Margin="10,0,0,2" VerticalAlignment="Bottom"
+                                   Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" c:Vis.Option="Now playing|Artist line"/>
+                    </DockPanel>
+                    <c:WaveBar x:Name="OnAirProgress" Grid.Row="2" Height="24" Margin="0,4" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    <Grid Grid.Row="3">
+                        <TextBlock x:Name="OnAirElapsed" Text="0:00" Foreground="{DynamicResource MutedBrush}" FontSize="11" HorizontalAlignment="Left"/>
+                        <TextBlock x:Name="OnAirInfo" Foreground="{DynamicResource MutedBrush}" FontSize="11" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   Margin="50,0"/>
+                        <TextBlock x:Name="OnAirRemaining" Text="-0:00" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            <!-- coming up next -->
+            <Border x:Name="NextCard" Grid.Column="6" Theme="{StaticResource Card}" c:Vis.Option="Now playing|Coming up next card">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <TextBlock x:Name="NextInText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                        <TextBlock Text="COMING UP NEXT" Theme="{StaticResource SectionTitle}"/>
+                    </DockPanel>
+                    <TextBlock x:Name="NextText" Grid.Row="1" Text="—" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="NextArtistText" Grid.Row="2" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+                    <StackPanel x:Name="NextChips" Grid.Row="3" Orientation="Horizontal" VerticalAlignment="Bottom" IsVisible="False">
+                        <Border Theme="{StaticResource Chip}"><TextBlock x:Name="NextStartText" Theme="{StaticResource ChipText}"/></Border>
+                        <Border Theme="{StaticResource Chip}"><TextBlock x:Name="NextLengthText" Theme="{StaticResource ChipText}"/></Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- the Recorder, AUTO, remote, show/hide, Settings (the station name is in the window title, so no chip here) -->
+            <Grid x:Name="SidePanel" Grid.Column="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <!-- the Recorder (BK Audio Player's red button beside the clock): "● Record" starts a recording at once; while it records the
+                     red time (click: the Recorder window), Pause / Resume, Marker and Stop and save. MainWindow.Recorder.cs -->
+                <Grid x:Name="RecBar" Grid.Row="0" Margin="0,0,0,6" c:Vis.Option="Top bar|Recorder buttons">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="RecMain" Theme="{StaticResource RecPill}" Click="RecMain_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <c:Icon x:Name="RecDot" Kind="rec" Width="12" Height="12" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="RecMainText" Text="Recorder" Margin="6,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <c:LevelMeter x:Name="RecBarMeter" Height="3" Margin="16,0,16,3" VerticalAlignment="Bottom" IsHitTestVisible="False" IsVisible="False"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="4,0,0,0">
+                        <Button x:Name="RecMarkBtn" Theme="{StaticResource BkIcon}" Width="28" Click="RecMark_Click" IsVisible="False"
+                                ToolTip.Tip="Place a marker at this moment of the recording">
+                            <c:Icon Kind="marker" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+                    <TextBlock x:Name="RecLeftText" Grid.Row="1" Grid.ColumnSpan="2" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"
+                               Margin="0,2,0,0" Foreground="{DynamicResource MuteOnBrush}" IsVisible="False"/>
+                </Grid>
+                <Button x:Name="AutoButton" Grid.Row="1" Content="AUTO" MaxHeight="46" Margin="0,0,0,8" VerticalAlignment="Stretch" FontWeight="Bold" Click="Auto_Click"
+                        ToolTip.Tip="Auto mode: the player follows the day log made from your clocks"
+                        c:Vis.Option="Transport|Auto mode button"/>
+                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="RemoteButton" Theme="{StaticResource IconButton}" Click="RemoteButton_Click" Margin="0,0,4,0"
+                            ToolTip.Tip="Phone remote control" c:Vis.Option="Top bar|Remote control button">
+                        <c:Icon Kind="phone" Width="15" Height="15"/>
+                    </Button>
+                    <Button Theme="{StaticResource IconButton}" Click="ShowHideButton_Click" Margin="0,0,4,0"
+                            ToolTip.Tip="Show or hide buttons and other parts (Ctrl+Shift+H) — and switch between Show / hide profiles" c:Vis.Option="Top bar|Show / hide button">
+                        <c:Icon Kind="eye" Width="15" Height="15"/>
+                    </Button>
+                    <Button x:Name="SettingsButton" Click="Settings_Click" Padding="10,0" Height="32" ToolTip.Tip="Settings (Ctrl+,)"
+                            BorderBrush="{DynamicResource AccentBrush}">
+                        <StackPanel Orientation="Horizontal">
+                            <c:Icon Kind="gear" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="Settings" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <Thumb x:Name="StripGrip0" Grid.Column="1" Theme="{StaticResource StripGrip}"/>
+            <Thumb x:Name="StripGrip1" Grid.Column="3" Theme="{StaticResource StripGrip}"/>
+            <Thumb x:Name="StripGrip2" Grid.Column="5" Theme="{StaticResource StripGrip}"/>
+            <Thumb x:Name="StripGrip3" Grid.Column="7" Theme="{StaticResource StripGrip}"/>
+        </Grid>
+        <Thumb x:Name="StripHeightGrip" Grid.Row="1" Height="10" Margin="12,1,12,0" VerticalAlignment="Top" ZIndex="5"
+               Theme="{StaticResource StripHeightGrip}"/>
+
+        <!-- ===================================================== THE THREE BOXES (order, widths and tabs come from the settings) -->
+        <Grid x:Name="BoxRow" Grid.Row="1" Margin="12,12,12,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24*" MinWidth="230"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="46*" MinWidth="520"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="30*" MinWidth="230"/>
+            </Grid.ColumnDefinitions>
+
+            <GridSplitter x:Name="Split1" Grid.Column="1" Width="12" HorizontalAlignment="Stretch" Background="Transparent"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ToolTip.Tip="Drag to make the boxes wider or narrower"/>
+            <GridSplitter x:Name="Split2" Grid.Column="3" Width="12" HorizontalAlignment="Stretch" Background="Transparent"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ToolTip.Tip="Drag to make the boxes wider or narrower"/>
+            <Border x:Name="Split1Line" Grid.Column="1" Width="3" Height="48" CornerRadius="2" Background="{DynamicResource BorderBrush}" IsHitTestVisible="False"/>
+            <Border x:Name="Split2Line" Grid.Column="3" Width="3" Height="48" CornerRadius="2" Background="{DynamicResource BorderBrush}" IsHitTestVisible="False"/>
+
+            <!-- box 1 -->
+            <Border x:Name="Box1" Grid.Column="0" Theme="{StaticResource Box}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="6,5" MinHeight="42">
+                        <DockPanel>
+                            <Border x:Name="Box1Grip" Theme="{StaticResource BoxGrip}" DockPanel.Dock="Left" VerticalAlignment="Top">
+                                <c:Icon Kind="grip" Width="14" Height="14" Foreground="{DynamicResource MutedBrush}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Button x:Name="Box1Menu" Theme="{StaticResource IconButton}" DockPanel.Dock="Right" VerticalAlignment="Top"
+                                    Click="BoxMenu_Click" Tag="box1" ToolTip.Tip="Tabs of this box, move the box, lock or reset the layout">
+                                <c:Icon Kind="more" Width="15" Height="15"/>
+                            </Button>
+                            <WrapPanel x:Name="Box1Strip" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+                    <Grid x:Name="Box1Content" Grid.Row="1"/>
+                    <TextBlock x:Name="Box1Empty" Grid.Row="1" Theme="{StaticResource Help}" TextAlignment="Center" VerticalAlignment="Center" Margin="24"
+                               IsVisible="False" Text="No tabs in this box. Press ⋯ above to choose some, or drag a tab here from the other box."/>
+                    <Grid x:Name="Box1Drop" Grid.RowSpan="2" IsHitTestVisible="False" IsVisible="False">
+                        <Border Background="{DynamicResource AccentBrush}" Opacity="0.08" CornerRadius="8"/>
+                        <Rectangle Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" StrokeDashArray="4,3" RadiusX="8" RadiusY="8"/>
+                        <Border Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8"
+                                Padding="16,10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock x:Name="Box1DropText" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="240"/>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- player -->
+            <Border x:Name="PlayerBox" Grid.Column="2" Theme="{StaticResource Box}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="6,5" MinHeight="42">
+                        <DockPanel>
+                            <Border x:Name="PlayerGrip" Theme="{StaticResource BoxGrip}" DockPanel.Dock="Left">
+                                <c:Icon Kind="grip" Width="14" Height="14" Foreground="{DynamicResource MutedBrush}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Button x:Name="PlayerMenu" Theme="{StaticResource IconButton}" DockPanel.Dock="Right"
+                                    Click="BoxMenu_Click" Tag="player" ToolTip.Tip="Parts of the player, move the box, lock or reset the layout">
+                                <c:Icon Kind="more" Width="15" Height="15"/>
+                            </Button>
+                            <TextBlock x:Name="PlayerOnlyTitle" DockPanel.Dock="Left" Text="PLAYER" Theme="{StaticResource SectionTitle}" VerticalAlignment="Center"
+                                       Margin="4,0,8,0" IsVisible="False"/>
+                            <StackPanel x:Name="PlaylistTitleRow" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0">
+                                <TextBlock Text="ON-AIR PLAYLIST" Theme="{StaticResource SectionTitle}"/>
+                                <Border Theme="{StaticResource Chip}" Margin="10,0,0,0" CornerRadius="9">
+                                    <TextBlock x:Name="PlaylistSummary" Theme="{StaticResource ChipText}" Text="empty"/>
+                                </Border>
+                            </StackPanel>
+                            <WrapPanel x:Name="PlaylistToolbar" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button x:Name="PlaylistUndo" Content="Undo" IsVisible="False" Click="PlaylistUndo_Click" Padding="10,3" Margin="0,0,6,0"
+                                        ToolTip.Tip="Put back the songs just removed (Ctrl+Z)"/>
+                                <Button Content="Auto program…" Theme="{StaticResource PrimaryButton}" Click="AutoProgram_Click" Padding="10,4" Margin="0,0,6,0"
+                                        ToolTip.Tip="Clocks, weekly schedule and day logs" c:Vis.Option="Playlist|Auto program button"/>
+                                <Button Theme="{StaticResource IconButton}" Click="AddFiles_Click" ToolTip.Tip="Add files…" c:Vis.Option="Playlist|Add files button">
+                                    <c:Icon Kind="addFile" Width="15" Height="15"/>
+                                </Button>
+                                <Button Theme="{StaticResource IconButton}" Click="AddFolder_Click" ToolTip.Tip="Add a folder…" c:Vis.Option="Playlist|Add folder button">
+                                    <c:Icon Kind="addFolder" Width="15" Height="15"/>
+                                </Button>
+                                <Button Theme="{StaticResource IconButton}" Click="MoveUp_Click" ToolTip.Tip="Move the selected track up" c:Vis.Option="Playlist|Move up button">
+                                    <c:Icon Kind="chevronUp" Width="15" Height="15"/>
+                                </Button>
+                                <Button Theme="{StaticResource IconButton}" Click="MoveDown_Click" ToolTip.Tip="Move the selected track down" c:Vis.Option="Playlist|Move down button">
+                                    <c:Icon Kind="chevronDown" Width="15" Height="15"/>
+                                </Button>
+                                <Button Theme="{StaticResource IconButton}" Click="Remove_Click" ToolTip.Tip="Remove the selected tracks (Del)" c:Vis.Option="Playlist|Remove button">
+                                    <c:Icon Kind="x" Width="15" Height="15"/>
+                                </Button>
+                                <Button Theme="{StaticResource IconButton}" Click="OpenPlaylist_Click" ToolTip.Tip="Open a playlist…" c:Vis.Option="Playlist|Open button">
+                                    <c:Icon Kind="folderOpen" Width="15" Height="15"/>
+                                </Button>
+                                <Button Theme="{StaticResource IconButton}" Click="SavePlaylist_Click" ToolTip.Tip="Save the playlist…" c:Vis.Option="Playlist|Save button">
+                                    <c:Icon Kind="save" Width="15" Height="15"/>
+                                </Button>
+                                <Button Theme="{StaticResource IconButton}" Click="Clear_Click" ToolTip.Tip="Clear the playlist" c:Vis.Option="Playlist|Clear button">
+                                    <c:Icon Kind="trash" Width="15" Height="15"/>
+                                </Button>
+                                <Button Theme="{StaticResource IconButton}" Click="PlaylistTools_Click" ToolTip.Tip="Playlist tools: remove duplicates, remove played, shuffle once, sort, reverse…"
+                                        c:Vis.Option="Playlist|Playlist tools button">
+                                    <c:Icon Kind="sort" Width="15" Height="15"/>
+                                </Button>
+                            </WrapPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <Grid Grid.Row="1" Margin="6,6,6,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <!-- beside the playlist: the level meters standing tall, and the volume fader under them (Settings › Layout puts either in the player bar instead) -->
+                        <Border x:Name="SideLevels" Grid.Column="1" Width="78" Margin="6,0,0,6" Background="{DynamicResource BgBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="4,8,4,8">
+                            <DockPanel>
+                                <Border x:Name="SideVolumeSpot" DockPanel.Dock="Bottom">
+                                    <StackPanel x:Name="SideVolume" c:Vis.Option="Levels|Volume slider">
+                                        <Border x:Name="SideVolumeLine" Height="1" Background="{DynamicResource BorderBrush}" Margin="2,0,2,8"/>
+                                        <c:ScrubBar x:Name="SideVolumeBar" Vertical="True" Width="22" Height="96" HorizontalAlignment="Center"
+                                                    Fill="{DynamicResource Accent2Brush}" ToolTip.Tip="On-air volume"/>
+                                        <Button x:Name="SideMuteButton" Theme="{StaticResource BkMute}" Click="Mute_Click" ToolTip.Tip="Mute (M)"
+                                                HorizontalAlignment="Center" Margin="0,6,0,0">
+                                            <c:Icon x:Name="SideMuteIcon" Kind="vol"/>
+                                        </Button>
+                                        <TextBlock x:Name="SideVolumeText" FontSize="12" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="SideMetersSpot">
+                                    <Grid x:Name="SideMeters" c:Vis.Option="Levels|Level meters">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*" MinHeight="80"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.ColumnSpan="3" Text="LEVELS" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"
+                                                   HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                                        <c:MeterScale Grid.Row="1" Margin="0,0,3,0"/>
+                                        <c:LevelMeter x:Name="MeterVL" Grid.Row="1" Grid.Column="1" Vertical="True" Width="13" Margin="0,0,4,0"/>
+                                        <c:LevelMeter x:Name="MeterVR" Grid.Row="1" Grid.Column="2" Vertical="True" Width="13"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="1" Text="L" FontSize="10" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,3,4,0"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="2" Text="R" FontSize="10" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                                    </Grid>
+                                </Border>
+                            </DockPanel>
+                        </Border>
+                        <!-- the list (with its hint and selection bar): it moves into a tab when box 1 or box 2 shows the Playlist tab -->
+                        <Grid x:Name="PlaylistArea">
+                        <!-- (WPF's PreviewMouseLeftButtonDown / PreviewMouseMove / PreviewMouseLeftButtonUp / PreviewKeyDown are the bubbling
+                             PointerPressed / PointerMoved / PointerReleased / KeyDown here, per the GUIDE's event table.
+                             The row states (WPF RowStyle DataTriggers on IsPlayed, IsMissing, IsCurrent) are the DataGridRow classes
+                             "played", "missing", "current" of App.axaml: GridRowStyler.Attach(PlaylistGrid, ...) sets them from the code.) -->
+                        <DataGrid x:Name="PlaylistGrid" DragDrop.AllowDrop="True" DragDrop.Drop="Playlist_Drop" DragDrop.DragOver="Playlist_DragOver"
+                                  DragDrop.DragLeave="Playlist_DragLeave"
+                                  PointerPressed="Playlist_PreviewMouseDown" PointerMoved="Playlist_PreviewMouseMove"
+                                  PointerReleased="Playlist_PreviewMouseUp" ContextRequested="Playlist_ContextMenuOpening" SelectionChanged="Playlist_SelectionChanged" BorderThickness="0"
+                                  DoubleTapped="Playlist_DoubleClick" KeyDown="Playlist_KeyDown" CanUserSortColumns="False">
+                            <DataGrid.Styles>
+                                <!-- the status column's icon (WPF: DataTriggers on the item; when several apply the later one wins, as here).
+                                     The classes are bound to the item in the cell template below. -->
+                                <Style Selector="Panel.status > c|Icon">
+                                    <Setter Property="Kind" Value=""/>
+                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                </Style>
+                                <Style Selector="Panel.status.played > c|Icon">
+                                    <Setter Property="Kind" Value="check"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                </Style>
+                                <Style Selector="Panel.status.missing > c|Icon">
+                                    <Setter Property="Kind" Value="error"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                </Style>
+                                <Style Selector="Panel.status.current > c|Icon">
+                                    <Setter Property="Kind" Value="playSmall"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                </Style>
+                                <!-- a folder that plays some of its songs in turn (as BK Audio Player) -->
+                                <Style Selector="Panel.status.folder > c|Icon">
+                                    <Setter Property="Kind" Value="folder"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}"/>
+                                </Style>
+                                <Style Selector="Panel.status.folder">
+                                    <Setter Property="ToolTip.Tip" Value="A folder: when its turn comes, some of its songs play (right-click › Folder options…)"/>
+                                </Style>
+                                <Style Selector="Panel.status.passed > c|Icon">
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                </Style>
+                                <Style Selector="Panel.status.passed">
+                                    <Setter Property="ToolTip.Tip" Value="Passed over: nothing to play in it now (right-click › Start its round again…)"/>
+                                </Style>
+                            </DataGrid.Styles>
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Width="34">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <!-- (WPF: a Segoe MDL2 glyph TextBlock: E73E played, E783 missing, E768 on air, E8B7 folder) -->
+                                            <Panel Classes="status" Background="Transparent" HorizontalAlignment="Center"
+                                                   Classes.played="{Binding IsPlayed}" Classes.missing="{Binding IsMissing}" Classes.current="{Binding IsCurrent}"
+                                                   Classes.folder="{Binding IsFolder}" Classes.passed="{Binding FolderPassed}">
+                                                <c:Icon Width="14" Height="14"/>
+                                            </Panel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Starts" Width="80" Binding="{Binding EstimatedStart, Converter={StaticResource Clock}}"/>
+                                <DataGridTextColumn Header="Title" Width="2*" MinWidth="160" Binding="{Binding Title}"/>
+                                <DataGridTextColumn Header="Artist" Width="1.3*" MinWidth="110" Binding="{Binding Artist}"/>
+                                <DataGridTextColumn Header="Album" Width="1*" MinWidth="110" Binding="{Binding Album}"/>
+                                <!-- (WPF: a text column, right-aligned, its text hidden for a folder) -->
+                                <DataGridTemplateColumn Header="Length" Width="66">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Duration, Converter={StaticResource Dur}}" TextAlignment="Right" IsVisible="{Binding !IsFolder}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <!-- (WPF: a text column with an element style) -->
+                                <DataGridTemplateColumn Header="Timing" Width="1*" MinWidth="130">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <!-- the whole text when it is cut short (no tip when there is no text) -->
+                                            <TextBlock Text="{Binding Marks}" Foreground="{DynamicResource WarnBrush}" FontSize="11.5" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding Marks}"
+                                                       ToolTip.ServiceEnabled="{Binding Marks, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock x:Name="PlaylistHint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedBrush}" TextAlignment="Center" IsHitTestVisible="False"
+                                   Text="Drop audio files or folders here,&#x0A;drag songs from the Library tab, or use the buttons above"/>
+                        <!-- several songs selected: what can be done with all of them (as BK Audio Player's selection bar) -->
+                        <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,10" c:Vis.Option="Playlist|Selection bar (several songs selected)">
+                            <Border x:Name="PlaylistSelBar" IsVisible="False" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="10,3,4,3" BoxShadow="0 2 14 0 #59000000">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="PlaylistSelCount" Text="2 selected" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <Button Theme="{StaticResource SelButton}" Click="SelNext_Click" ToolTip.Tip="Move them right after the playing song">
+                                        <StackPanel Orientation="Horizontal" Margin="8,0">
+                                            <c:Icon Kind="playNext" Width="15" Height="15"/>
+                                            <TextBlock Text="Play next" Theme="{StaticResource Inherit}" Margin="6,0,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Theme="{StaticResource SelButton}" Click="SelTop_Click" ToolTip.Tip="Move them to the top">
+                                        <StackPanel Orientation="Horizontal" Margin="8,0">
+                                            <c:Icon Kind="top" Width="15" Height="15"/>
+                                            <TextBlock Text="Top" Theme="{StaticResource Inherit}" Margin="6,0,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Theme="{StaticResource SelButton}" Click="SelBottom_Click" ToolTip.Tip="Move them to the bottom">
+                                        <StackPanel Orientation="Horizontal" Margin="8,0">
+                                            <c:Icon Kind="bottom" Width="15" Height="15"/>
+                                            <TextBlock Text="Bottom" Theme="{StaticResource Inherit}" Margin="6,0,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Theme="{StaticResource SelButton}" Click="SelRemove_Click" ToolTip.Tip="Remove them from the playlist (Delete)" Foreground="{DynamicResource DangerBrush}">
+                                        <StackPanel Orientation="Horizontal" Margin="8,0">
+                                            <c:Icon Kind="x" Width="15" Height="15"/>
+                                            <TextBlock Text="Remove" Theme="{StaticResource Inherit}" Margin="6,0,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Theme="{StaticResource BkIcon}" Width="28" Height="28" Click="SelNone_Click" ToolTip.Tip="Clear the selection">
+                                        <c:Icon Kind="x" Width="13" Height="13"/>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Border>
+                        </Grid>
+                        <StackPanel x:Name="PlaylistAway" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12">
+                            <TextBlock x:Name="PlaylistAwayText" Foreground="{DynamicResource MutedBrush}" TextAlignment="Center" TextWrapping="Wrap"
+                                       Text="The on-air playlist is in another box."/>
+                            <Button Content="Bring it back here" Click="PlaylistBack_Click" HorizontalAlignment="Center" Margin="0,10,0,0" Padding="12,5"
+                                    ToolTip.Tip="Put the on-air playlist back in the player box"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- player controls: the same parts and icons as BK Audio Player's player bar; the level meters are this console's own -->
+                    <Border x:Name="PlayerControls" Grid.Row="2" Margin="0,6,0,0" Padding="14,10,14,8" Background="{DynamicResource BgBrush}" CornerRadius="0,0,8,8"
+                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" SizeChanged="PlayerControls_SizeChanged">
+                        <StackPanel>
+                            <!-- now playing: art, title, Stop at…, format, favourite, level meters -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="ArtTile" Width="48" Height="48" CornerRadius="7" Margin="0,0,12,0" Background="{DynamicResource AccentBrush}"
+                                        c:Vis.Option="Player|Album art">
+                                    <c:Icon Kind="note" Width="22" Height="22" Foreground="#D9FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PlayerTitleText" Text="Nothing playing" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="PlayerArtistText" Text="Add songs from the left to start" Foreground="{DynamicResource MutedBrush}" FontSize="12"
+                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <Button x:Name="StopAtButton" Theme="{StaticResource StopAtPill}" Click="StopAt_Click" Margin="0,0,4,0"
+                                            ToolTip.Tip="Stop the music at a time of day — click to set a time (several can be set)"
+                                            c:Vis.Option="Player|Stop the music at a time button">
+                                        <StackPanel Orientation="Horizontal">
+                                            <c:Icon Kind="timer" Width="15" Height="15"/>
+                                            <TextBlock x:Name="StopAtText" Text="Stop at…" Theme="{StaticResource Inherit}" Margin="5,0,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Border VerticalAlignment="Center" c:Vis.Option="Player|Format tag (MP3, FLAC…)">
+                                        <Border x:Name="FormatChip" Theme="{StaticResource Chip}" Margin="2,0,4,0" Padding="6,1" IsVisible="False">
+                                            <TextBlock x:Name="FormatText" FontFamily="Menlo, Consolas, monospace" FontSize="10" Foreground="{DynamicResource MutedBrush}"/>
+                                        </Border>
+                                    </Border>
+                                    <Button x:Name="FavButton" Theme="{StaticResource BkIcon}" Click="Fav_Click" IsEnabled="False" ToolTip.Tip="Favourite (F)"
+                                            c:Vis.Option="Player|Favourite (♡) button">
+                                        <c:Icon x:Name="FavIcon" Kind="heart"/>
+                                    </Button>
+                                </StackPanel>
+                                <Border x:Name="PlayerMetersSpot" Grid.Column="3" VerticalAlignment="Center">
+                                    <StackPanel x:Name="PlayerMeters" Width="120" Margin="12,0,0,0" c:Vis.Option="Levels|Level meters">
+                                        <c:LevelMeter x:Name="MeterL" Margin="0,0,0,3"/>
+                                        <c:LevelMeter x:Name="MeterR"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- position; a click on the right-hand time changes how the times are shown -->
+                            <Grid Margin="0,8,0,0" c:Vis.Option="Now playing|Progress bar">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ElapsedText" Text="0:00" MinWidth="38" Foreground="{DynamicResource MutedBrush}" FontSize="11"
+                                           VerticalAlignment="Center" c:Vis.Option="Player|Time counters"/>
+                                <c:ScrubBar x:Name="SeekBar" Grid.Column="1" Height="28" Margin="10,0" Wave="True" Fill="{DynamicResource AccentBrush}" ToolTip.Tip="Click or drag to jump"/>
+                                <TextBlock x:Name="RemainingText" Grid.Column="2" Text="0:00" MinWidth="38" TextAlignment="Right" FontSize="11" Cursor="Hand"
+                                           Background="Transparent" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                                           PointerReleased="TimeMode_Click" ToolTip.Tip="Click to change how times are shown" c:Vis.Option="Player|Time counters"/>
+                            </Grid>
+
+                            <!-- the next hour at a glance -->
+                            <Grid x:Name="NextHourRow" Margin="0,8,0,0" c:Vis.Option="Player|Next-hour strip">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="64"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Next hour" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center"/>
+                                <Border Grid.Column="1" Height="14" CornerRadius="3" Background="{DynamicResource Panel2Brush}" ClipToBounds="True">
+                                    <Grid x:Name="NextHourBar"/>
+                                </Border>
+                                <TextBlock x:Name="NextHourLabel" Grid.Column="2" Foreground="{DynamicResource DangerBrush}" FontSize="11" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" MaxWidth="170" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+
+                            <!-- a silence between songs is running -->
+                            <TextBlock x:Name="GapNote" IsVisible="False" Margin="0,6,0,0" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource AccentBrush}"/>
+
+                            <!-- modes, transport, volume -->
+                            <Grid x:Name="ButtonRow" Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <!-- (FitPlayerControls arranges these three groups for the width, as BK Audio Player does) -->
+                                <StackPanel x:Name="ModeGroup" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" ClipToBounds="True">
+                                    <ToggleButton x:Name="ShuffleToggle" Theme="{StaticResource ModeToggle}" Click="Shuffle_Click" ToolTip.Tip="Shuffle (S)"
+                                                  c:Vis.Option="Player|Shuffle">
+                                        <c:Icon Kind="shuffle"/>
+                                    </ToggleButton>
+                                    <ToggleButton x:Name="RepeatToggle" Theme="{StaticResource ModeToggle}" Click="LoopAll_Click"
+                                                  IsChecked="{Binding #RepeatCheck.IsChecked, Mode=TwoWay}"
+                                                  ToolTip.Tip="Loop all (repeat the whole queue)" c:Vis.Option="Player|Loop all">
+                                        <StackPanel Orientation="Horizontal">
+                                            <c:Icon Kind="repeat" Width="16" Height="16"/>
+                                            <TextBlock x:Name="LoopAllLabel" Text="All" Theme="{StaticResource ModeLabel}"/>
+                                        </StackPanel>
+                                    </ToggleButton>
+                                    <ToggleButton x:Name="LoopOneToggle" Theme="{StaticResource ModeToggle}" Click="LoopOne_Click"
+                                                  ToolTip.Tip="Loop one (repeat the current song)" c:Vis.Option="Player|Loop one">
+                                        <StackPanel Orientation="Horizontal">
+                                            <c:Icon Kind="repeat1" Width="16" Height="16"/>
+                                            <TextBlock x:Name="LoopOneLabel" Text="One" Theme="{StaticResource ModeLabel}"/>
+                                        </StackPanel>
+                                    </ToggleButton>
+                                    <ToggleButton x:Name="StopEachToggle" Theme="{StaticResource ModeToggle}" Click="StopEach_Click"
+                                                  IsChecked="{Binding #StopEachCheck.IsChecked, Mode=TwoWay}"
+                                                  ToolTip.Tip="Stop after each song (cue mode)" c:Vis.Option="Player|Stop after each song">
+                                        <c:Icon Kind="stopEach"/>
+                                    </ToggleButton>
+                                    <ToggleButton x:Name="ClearEndToggle" Theme="{StaticResource ModeToggle}" Click="ClearEnd_Click"
+                                                  IsChecked="{Binding #ClearEndCheck.IsChecked, Mode=TwoWay}"
+                                                  ToolTip.Tip="Clear the queue list when the last song has finished (Shift + K)" c:Vis.Option="Player|Clear at end">
+                                        <StackPanel Orientation="Horizontal">
+                                            <c:Icon Kind="clearEnd" Width="16" Height="16"/>
+                                            <TextBlock x:Name="ClearEndLabel" Text="Clear at end" Theme="{StaticResource ModeLabel}"/>
+                                        </StackPanel>
+                                    </ToggleButton>
+                                    <ToggleButton x:Name="QueueToggle" Theme="{StaticResource ModeToggle}" Click="RemovePlayed_Click"
+                                                  IsChecked="{Binding #QueueCheck.IsChecked, Mode=TwoWay}"
+                                                  ToolTip.Tip="Remove each song from the queue after it has played (or when Next skips it)" c:Vis.Option="Player|Remove played">
+                                        <StackPanel Orientation="Horizontal">
+                                            <c:Icon Kind="removePlayed" Width="16" Height="16"/>
+                                            <TextBlock x:Name="RemovePlayedLabel" Text="Remove played" Theme="{StaticResource ModeLabel}"/>
+                                        </StackPanel>
+                                    </ToggleButton>
+                                </StackPanel>
+                                <StackPanel x:Name="TransportGroup" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,0">
+                                    <Button x:Name="PrevButton" Theme="{StaticResource BkTransport}" Click="Prev_Click" ToolTip.Tip="Previous (Ctrl + ←)"
+                                            c:Vis.Option="Transport|Previous button">
+                                        <c:Icon Kind="prev"/>
+                                    </Button>
+                                    <Button x:Name="StopButton" Theme="{StaticResource BkTransport}" Click="Stop_Click" ToolTip.Tip="Stop"
+                                            c:Vis.Option="Transport|Stop button">
+                                        <c:Icon Kind="stop"/>
+                                    </Button>
+                                    <Button x:Name="PlayButton" Theme="{StaticResource BkPlay}" Click="PlayPause_Click" ToolTip.Tip="Play / Pause (Ctrl + Space)"
+                                            c:Vis.Option="Transport|Play / pause button">
+                                        <c:Icon x:Name="PlayIcon" Kind="play"/>
+                                    </Button>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" c:Vis.Option="Transport|Fade out button">
+                                        <Button x:Name="FadeButton" Theme="{StaticResource BkTransport}" Click="FadeOut_Click" ToolTip.Tip="Fade out and stop (3 s)">
+                                            <c:Icon Kind="fade"/>
+                                        </Button>
+                                        <Button x:Name="FadeLenButton" Theme="{StaticResource FadeLenChip}" Click="FadeLen_Click" Tag="def"
+                                                ToolTip.Tip="How long the fade-out takes — click to choose (the default, from Settings, is in yellow)">
+                                            <TextBlock x:Name="FadeLenText" Text="3s" Theme="{StaticResource Inherit}"/>
+                                        </Button>
+                                    </StackPanel>
+                                    <Button x:Name="NextButton" Theme="{StaticResource BkTransport}" Click="Next_Click" ToolTip.Tip="Next (Ctrl + →)"
+                                            c:Vis.Option="Transport|Next button">
+                                        <c:Icon Kind="next"/>
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel x:Name="VolGroup" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Border VerticalAlignment="Center" c:Vis.Option="Player|Between songs button">
+                                        <Button x:Name="TransButton" Theme="{StaticResource TransPill}" Click="Trans_Click" IsVisible="False">
+                                            <StackPanel Orientation="Horizontal">
+                                                <c:Icon x:Name="TransIcon" Kind="between" Width="15" Height="15"/>
+                                                <TextBlock x:Name="TransText" Text="4s" Theme="{StaticResource Inherit}" Margin="4,0,0,0"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Border>
+                                    <Border VerticalAlignment="Center" c:Vis.Option="Player|Announcement button">
+                                        <ToggleButton x:Name="AnnounceToggle" Theme="{StaticResource AnnounceToggleStyle}" Click="Announce_Click" IsVisible="False"
+                                                      ToolTip.Tip="Announcement (A): lower the music while you speak — press again to bring it back">
+                                            <c:Icon Kind="announce"/>
+                                        </ToggleButton>
+                                    </Border>
+                                    <Button x:Name="MuteButton" Theme="{StaticResource BkMute}" Click="Mute_Click" ToolTip.Tip="Mute (M)"
+                                            c:Vis.Option="Levels|Mute button">
+                                        <c:Icon x:Name="MuteIcon" Kind="vol"/>
+                                    </Button>
+                                    <Border x:Name="PlayerVolumeSpot" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" c:Vis.Option="Levels|Volume slider">
+                                            <c:ScrubBar x:Name="VolumeBar" Width="96" Height="14" Margin="6,0,0,0" Fill="{DynamicResource Accent2Brush}" ToolTip.Tip="On-air volume"/>
+                                            <TextBlock x:Name="VolumeText" Width="38" TextAlignment="Right" FontSize="12" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- the playing sound card on one line and the pre-listen sound card under it; speed and the sleep timer beside them -->
+                            <Line x:Name="OutRowLine" EndPoint="1,0" Stretch="Fill" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" StrokeDashArray="3,3" Margin="0,8,0,0"/>
+                            <Grid x:Name="OutRow" Margin="0,7,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <DockPanel x:Name="OutDev" VerticalAlignment="Center" c:Vis.Option="Player|Sound output">
+                                    <c:Icon Kind="speaker" Width="15" Height="15" Foreground="{DynamicResource MutedBrush}" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="OutLabel" Text="Sound output" Width="78" DockPanel.Dock="Left" Foreground="{DynamicResource MutedBrush}" FontSize="12"
+                                               Margin="6,0,4,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Button DockPanel.Dock="Right" Theme="{StaticResource BkIcon}" Width="24" Height="24" Margin="4,0,0,0" Click="RefreshDevices_Click"
+                                            ToolTip.Tip="Look for sound cards again (both lists)">
+                                        <c:Icon Kind="refresh" Width="14" Height="14"/>
+                                    </Button>
+                                    <ComboBox x:Name="PlayerDeviceCombo" MinWidth="64" Margin="4,0,0,0" DisplayMemberBinding="{Binding Name}" FontSize="12"
+                                              ItemsSource="{Binding #DeviceCombo.ItemsSource}"
+                                              SelectedItem="{Binding #DeviceCombo.SelectedItem, Mode=TwoWay}"
+                                              ToolTip.Tip="Choose which sound card / speaker plays the audio"/>
+                                </DockPanel>
+                                <DockPanel x:Name="OutCue" Grid.Row="1" Margin="0,6,0,0" VerticalAlignment="Center" c:Vis.Option="Player|Pre-listen sound card">
+                                    <c:Icon Kind="headphones" Width="15" Height="15" Foreground="{DynamicResource MutedBrush}" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="CueLabel" Text="Pre-listen" Width="78" DockPanel.Dock="Left" Foreground="{DynamicResource MutedBrush}" FontSize="12"
+                                               Margin="6,0,4,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <!-- (as wide as the refresh button above, so the two lists line up) -->
+                                    <Border DockPanel.Dock="Right" Width="24" Margin="4,0,0,0"/>
+                                    <ComboBox x:Name="PlayerCueCombo" MinWidth="64" Margin="4,0,0,0" DisplayMemberBinding="{Binding Name}" FontSize="12"
+                                              ItemsSource="{Binding #CueCombo.ItemsSource}"
+                                              SelectedItem="{Binding #CueCombo.SelectedItem, Mode=TwoWay}"
+                                              ToolTip.Tip="Pre-listen (headphones) sound card"/>
+                                </DockPanel>
+                                <Border x:Name="OutSep" Grid.Column="1" Grid.RowSpan="2" Width="1" Margin="10,2" Background="{DynamicResource BorderBrush}"/>
+                                <StackPanel x:Name="SpeedMini" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" ToolTip.Tip="Playback speed (pitch stays the same)"
+                                            c:Vis.Option="Player|Speed">
+                                    <c:Icon x:Name="SpeedIcon" Kind="speed" Width="14" Height="14" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="SpeedCombo" Width="104" Margin="6,0,0,0" FontSize="11" DisplayMemberBinding="{Binding Text}" SelectionChanged="Speed_Changed"/>
+                                </StackPanel>
+                                <StackPanel x:Name="SleepMini" Grid.Column="2" Grid.Row="1" Margin="0,6,0,0" Orientation="Horizontal" VerticalAlignment="Center"
+                                            ToolTip.Tip="Sleep timer" c:Vis.Option="Player|Sleep timer">
+                                    <c:Icon x:Name="SleepIcon" Kind="moon" Width="14" Height="14" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="PlayerSleepCombo" Width="104" Margin="6,0,0,0" DisplayMemberBinding="{Binding Text}" FontSize="11"
+                                              ItemsSource="{Binding #SleepCombo.ItemsSource}"
+                                              SelectedItem="{Binding #SleepCombo.SelectedItem, Mode=TwoWay}"/>
+                                    <TextBlock x:Name="SleepLeft" FontSize="11" Margin="5,0,0,0" VerticalAlignment="Center" FontFamily="Menlo, Consolas, monospace"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- the pre-listen bar (BK Audio Player's): shows while a song is pre-listened on the headphones card (MainWindow.Cue.cs) -->
+                            <Border x:Name="CueBarHost" c:Vis.Option="Player|Pre-listen bar">
+                                <Grid x:Name="CueBar" Margin="0,10,0,0" IsVisible="False">
+                                    <Border Background="{DynamicResource AccentBrush}" Opacity="0.12" CornerRadius="8"/>
+                                    <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Opacity="0.4" CornerRadius="8"/>
+                                    <StackPanel Margin="10,7,8,7">
+                                        <!-- the whole song name, small, above the controls (wraps when long) -->
+                                        <TextBlock x:Name="CueName" FontSize="12" TextWrapping="Wrap" Opacity="0.9" Margin="2,0,0,5"/>
+                                        <!-- top line: time, position, speed, volume, add to the playlist, close -->
+                                        <DockPanel>
+                                            <StackPanel x:Name="CueBadge" Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" ToolTip.Tip="Pre-listen (headphones)">
+                                                <c:Icon Kind="headphones" Width="15" Height="15" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Pre-listen" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource AccentBrush}" Margin="5,0,0,0"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="CueTime" DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="10,0,8,0"
+                                                       VerticalAlignment="Center" FontFamily="Menlo, Consolas, monospace"/>
+                                            <Button DockPanel.Dock="Right" Theme="{StaticResource CueBtn}" Width="28" Click="CueClose_Click" ToolTip.Tip="Close pre-listen">
+                                                <c:Icon Kind="x" Width="14" Height="14"/>
+                                            </Button>
+                                            <Button DockPanel.Dock="Right" Theme="{StaticResource CueBtn}" Width="28" Click="CueAdd_Click" ToolTip.Tip="Add to the end of the playlist">
+                                                <c:Icon Kind="plus" Width="15" Height="15"/>
+                                            </Button>
+                                            <c:ScrubBar x:Name="CueVolBar" DockPanel.Dock="Right" Width="64" Height="6" Margin="8,0,8,0" VerticalAlignment="Center"
+                                                        Fill="{DynamicResource Accent2Brush}" ToolTip.Tip="Pre-listen volume"/>
+                                            <StackPanel x:Name="CueSpeedMini" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                        ToolTip.Tip="Pre-listen speed (pitch stays the same)">
+                                                <c:Icon x:Name="CueSpeedIcon" Kind="speed" Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                                                <ComboBox x:Name="CueSpeedCombo" Width="62" Margin="6,0,0,0" FontSize="11" DisplayMemberBinding="{Binding Text}" SelectionChanged="CueSpeed_Changed"/>
+                                            </StackPanel>
+                                            <c:ScrubBar x:Name="CueSeekBar" Height="6" MinWidth="40" VerticalAlignment="Center" Fill="{DynamicResource AccentBrush}"
+                                                        ToolTip.Tip="Pre-listen position: click or drag"/>
+                                        </DockPanel>
+                                        <Border Height="1" Background="{DynamicResource AccentBrush}" Opacity="0.25" Margin="0,7,0,6"/>
+                                        <!-- second line: the sound card it plays on, ±10 s / play / pause / stop / next, play in the main player -->
+                                        <DockPanel>
+                                            <Button x:Name="CueToMainButton" DockPanel.Dock="Right" Theme="{StaticResource CueMainBtn}" Click="CueToMain_Click" Margin="8,0,0,0"
+                                                    ToolTip.Tip="Play this song in the main player, from where the pre-listen is">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <c:Icon Kind="vol" Width="15" Height="15" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Play in main" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                                <Button Theme="{StaticResource CueBtn}" Click="CueBack_Click" ToolTip.Tip="Back 10 seconds">
+                                                    <c:Icon Kind="back10" Width="17" Height="17"/>
+                                                </Button>
+                                                <Button x:Name="CuePlayBtn" Theme="{StaticResource CueBtn}" Click="CuePlay_Click" ToolTip.Tip="Play pre-listen (P)">
+                                                    <c:Icon Kind="playSmall" Width="15" Height="15"/>
+                                                </Button>
+                                                <Button x:Name="CuePauseBtn" Theme="{StaticResource CueBtn}" Click="CuePause_Click" ToolTip.Tip="Pause pre-listen (P)">
+                                                    <c:Icon Kind="pause" Width="14" Height="14"/>
+                                                </Button>
+                                                <Button Theme="{StaticResource CueBtn}" Click="CueStop_Click" ToolTip.Tip="Stop pre-listen — back to the start (Shift+P)">
+                                                    <c:Icon Kind="stop" Width="14" Height="14"/>
+                                                </Button>
+                                                <Button Theme="{StaticResource CueBtn}" Click="CueFwd_Click" ToolTip.Tip="Forward 10 seconds">
+                                                    <c:Icon Kind="fwd10" Width="17" Height="17"/>
+                                                </Button>
+                                                <Button Theme="{StaticResource CueBtn}" Click="CueNext_Click" ToolTip.Tip="Pre-listen the next song in the playlist (N)">
+                                                    <c:Icon Kind="next" Width="15" Height="15"/>
+                                                </Button>
+                                            </StackPanel>
+                                            <c:Icon Kind="headphones" Width="15" Height="15" Foreground="{DynamicResource DangerBrush}" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                                            <ComboBox x:Name="CueBarCombo" Margin="6,0,0,0" MinWidth="60" FontSize="12" FontWeight="SemiBold" DisplayMemberBinding="{Binding Name}"
+                                                      Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center"
+                                                      ItemsSource="{Binding #CueCombo.ItemsSource}"
+                                                      SelectedItem="{Binding #CueCombo.SelectedItem, Mode=TwoWay}"
+                                                      ToolTip.Tip="The sound card the pre-listen plays on (shown in red, so it stands apart from the main player’s)"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid x:Name="PlayerDrop" Grid.RowSpan="3" IsHitTestVisible="False" IsVisible="False">
+                        <Border Background="{DynamicResource AccentBrush}" Opacity="0.08" CornerRadius="8"/>
+                        <Rectangle Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" StrokeDashArray="4,3" RadiusX="8" RadiusY="8"/>
+                        <Border Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8"
+                                Padding="16,10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock x:Name="PlayerDropText" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="240"/>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+            </Border>
+
+            <!-- box 2 -->
+            <Border x:Name="Box2" Grid.Column="4" Theme="{StaticResource Box}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="6,5" MinHeight="42">
+                        <DockPanel>
+                            <Border x:Name="Box2Grip" Theme="{StaticResource BoxGrip}" DockPanel.Dock="Left" VerticalAlignment="Top">
+                                <c:Icon Kind="grip" Width="14" Height="14" Foreground="{DynamicResource MutedBrush}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Button x:Name="Box2Menu" Theme="{StaticResource IconButton}" DockPanel.Dock="Right" VerticalAlignment="Top"
+                                    Click="BoxMenu_Click" Tag="box2" ToolTip.Tip="Tabs of this box, move the box, lock or reset the layout">
+                                <c:Icon Kind="more" Width="15" Height="15"/>
+                            </Button>
+                            <WrapPanel x:Name="Box2Strip" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+                    <Grid x:Name="Box2Content" Grid.Row="1"/>
+                    <TextBlock x:Name="Box2Empty" Grid.Row="1" Theme="{StaticResource Help}" TextAlignment="Center" VerticalAlignment="Center" Margin="24"
+                               IsVisible="False" Text="No tabs in this box. Press ⋯ above to choose some, or drag a tab here from the other box."/>
+                    <Grid x:Name="Box2Drop" Grid.RowSpan="2" IsHitTestVisible="False" IsVisible="False">
+                        <Border Background="{DynamicResource AccentBrush}" Opacity="0.08" CornerRadius="8"/>
+                        <Rectangle Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" StrokeDashArray="4,3" RadiusX="8" RadiusY="8"/>
+                        <Border Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8"
+                                Padding="16,10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock x:Name="Box2DropText" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="240"/>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ===================================================== STATUS BAR -->
+        <Border Grid.Row="2" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,1,0,0" Padding="16,5">
+            <Grid>
+                <TextBlock x:Name="StatusText" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,0,320,0"/>
+                <TextBlock x:Name="OutputText" HorizontalAlignment="Right" Foreground="{DynamicResource MutedBrush}" FontSize="12"/>
+            </Grid>
+        </Border>
+
+        <!-- =====================================================
+             PARKING: the tab pages wait here until the layout puts them into box 1 or box 2 (a hidden tab stays here),
+             and the Settings pages wait here while the Settings window is closed. Nothing in here is ever shown.
+             ===================================================== -->
+        <Grid x:Name="Parking" Grid.Row="1" IsVisible="False">
+            <!-- ===== Jingles (cart wall) ===== -->
+            <Grid x:Name="JinglesPanel" Margin="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <TextBlock Theme="{StaticResource Help}" Margin="2,0,2,8"
+                           Text="Click a pad (or press its F-key; Shift+F for pads 13–24) to play it over the music. Right-click to assign a file, or drop a file on a pad."/>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="PadItems">
+                        <!-- the pad's look (WPF: a Button.Style with DataTriggers on the pad): the classes "empty" and "playing" follow the
+                             pad's IsEmpty / IsPlaying through bindings; the later style wins, as the later WPF trigger did -->
+                        <ItemsControl.Styles>
+                            <Style Selector="Button.pad">
+                                <Setter Property="Background" Value="#2A3A55"/>
+                            </Style>
+                            <Style Selector="Button.pad.empty">
+                                <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+                                <Setter Property="Opacity" Value="0.6"/>
+                            </Style>
+                            <Style Selector="Button.pad.playing">
+                                <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
+                            </Style>
+                        </ItemsControl.Styles>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="4"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Classes="pad" Classes.empty="{Binding IsEmpty}" Classes.playing="{Binding IsPlaying}"
+                                        Margin="3" Height="72" Padding="6" Click="Pad_Click" DragDrop.AllowDrop="True" DragDrop.Drop="Pad_Drop"
+                                        ToolTip.Tip="{Binding Path}" AutomationProperties.Name="{Binding Title}">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Assign file…" Click="PadAssign_Click"/>
+                                            <MenuItem Header="Rename…" Click="PadRename_Click"/>
+                                            <MenuItem Header="Clear pad" Click="PadClear_Click"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                    <Grid>
+                                        <TextBlock Text="{Binding HotkeyLabel}" FontSize="10" Opacity="0.65" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                   Foreground="{Binding $parent[Button].Foreground}"/>
+                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" HorizontalAlignment="Center" MaxHeight="48" Margin="0,10,0,0"
+                                                   Foreground="{Binding $parent[Button].Foreground}"/>
+                                    </Grid>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- ===== Scheduler: timed events and today's auto program ===== -->
+            <Grid x:Name="SchedulerPanel" Margin="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="3*" MinHeight="110"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="2*" MinHeight="80"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="TIMED EVENTS" Theme="{StaticResource SectionTitle}" Margin="2,0,0,6"/>
+                <DataGrid x:Name="ScheduleGrid" Grid.Row="1" DoubleTapped="Schedule_DoubleClick">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="On" Width="40">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                              HorizontalAlignment="Center" Click="ScheduleEnabled_Click"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="When" Width="112" Binding="{Binding When}"/>
+                        <DataGridTextColumn Header="Event" Width="1.4*" MinWidth="110" Binding="{Binding Name}"/>
+                        <DataGridTextColumn Header="Action" Width="1*" MinWidth="100" Binding="{Binding ActionText}"/>
+                        <DataGridTextColumn Header="File" Width="1*" MinWidth="90" Binding="{Binding Path, Converter={StaticResource FileName}}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <WrapPanel Grid.Row="2" Margin="0,8,0,0">
+                    <Button Content="Add event…" Theme="{StaticResource PrimaryButton}" Click="ScheduleAdd_Click" Margin="0,0,6,6" Padding="12,5"/>
+                    <Button Content="Edit…" Theme="{StaticResource SmallButton}" Click="ScheduleEdit_Click" Margin="0,0,6,6"/>
+                    <Button Content="Delete" Theme="{StaticResource SmallButton}" Click="ScheduleDelete_Click" Margin="0,0,6,6"/>
+                    <Button Content="Run now" Theme="{StaticResource SmallButton}" Click="ScheduleRun_Click" Margin="0,0,6,6" ToolTip.Tip="Test the selected event immediately"/>
+                    <!-- recording schedules (BK Audio Player lists them under its schedules): the Recorder starts and stops by itself -->
+                    <Button Theme="{StaticResource SmallButton}" Click="RecSchedList_Click" Margin="0,0,6,6"
+                            ToolTip.Tip="Record at set times: the Recorder starts by itself, and stops after a number of minutes or at a time"
+                            c:Vis.Option="Scheduler|Recording schedules button">
+                        <StackPanel Orientation="Horizontal">
+                            <c:Icon Kind="rec" Width="11" Height="11" Foreground="{DynamicResource MuteOnBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="RecSchedButtonText" Text="Recording schedules…" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+                <DockPanel Grid.Row="3" Margin="2,10,0,6">
+                    <TextBlock x:Name="AutoTodayNote" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center"/>
+                    <TextBlock Text="AUTO PROGRAM · TODAY" Theme="{StaticResource SectionTitle}"/>
+                </DockPanel>
+                <Grid Grid.Row="4">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="AutoTodayList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border CornerRadius="6" Padding="8,5" Background="{Binding Back}" Opacity="{Binding Fade}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="48"/>
+                                                <ColumnDefinition Width="18"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Hour}" Foreground="{DynamicResource MutedBrush}"/>
+                                            <Border Grid.Column="1" Width="10" Height="10" CornerRadius="3" Background="{Binding Dot}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Clock}" FontWeight="{Binding Weight}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Note}" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock x:Name="AutoTodayEmpty" Theme="{StaticResource Help}" Margin="2,0,2,0" IsVisible="False"
+                               Text="There is no day log for today yet. Open Auto program to make clocks, give them hours in the week, and make the day log."/>
+                </Grid>
+                <WrapPanel Grid.Row="5" Margin="0,8,0,0">
+                    <Button Content="Auto program…" Theme="{StaticResource SmallButton}" Click="AutoProgram_Click" Margin="0,0,6,0"
+                            ToolTip.Tip="Clocks, weekly schedule and day logs"/>
+                </WrapPanel>
+            </Grid>
+
+            <!-- ===== Timeline: what plays when ===== -->
+            <Grid x:Name="TimelinePanel" Margin="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <DockPanel Margin="2,0,0,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="Timeline1h" Content="1 h" Theme="{StaticResource BoxTab}" Padding="8,3" Click="TimelineRange_Click" Tag=""/>
+                        <Button x:Name="Timeline2h" Content="2 h" Theme="{StaticResource BoxTab}" Padding="8,3" Click="TimelineRange_Click" Tag="active"/>
+                        <Button x:Name="TimelineDay" Content="Today" Theme="{StaticResource BoxTab}" Padding="8,3" Click="TimelineRange_Click" Tag=""/>
+                    </StackPanel>
+                    <TextBlock Text="WHAT PLAYS WHEN" Theme="{StaticResource SectionTitle}"/>
+                </DockPanel>
+                <Grid Grid.Row="1" Margin="6,0,6,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="66"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="TimelineNow" Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold" FontSize="12"/>
+                    <Border Grid.Column="1" Height="2" Background="{DynamicResource DangerBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="now" Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold" FontSize="12" Margin="8,0,0,0"/>
+                </Grid>
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="TimelineList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border CornerRadius="6" Padding="6,4" Background="{Binding Back}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="66"/>
+                                            <ColumnDefinition Width="18"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Time}" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Border Grid.Column="1" Width="10" Height="10" CornerRadius="{Binding DotRadius}" Background="{Binding Dot}" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <WrapPanel Grid.Row="3" Margin="4,8,0,0">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,14,0">
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentBrush}" Margin="0,0,5,0"/>
+                        <TextBlock Text="Playlist" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,14,0">
+                        <Rectangle Width="8" Height="8" Fill="{DynamicResource DangerBrush}" Margin="0,0,5,0"/>
+                        <TextBlock Text="Timed event" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Rectangle Width="8" Height="8" Fill="{DynamicResource Accent2Brush}" Margin="0,0,5,0"/>
+                        <TextBlock Text="AUTO clock starts" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                    </StackPanel>
+                </WrapPanel>
+            </Grid>
+
+            <!-- ===== Log ===== -->
+            <!-- two logs: the player log (everything) and the songs log (only songs: from when to when, picked from where, the file) -->
+            <Grid x:Name="LogPanel" Margin="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,0,0,8">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                        <Button x:Name="PlayerLogTab" Content="Player log" Theme="{StaticResource BoxTab}" Padding="10,4" Click="LogKind_Click" Tag="active"
+                                ToolTip.Tip="Everything the player did: songs, jingles, buttons pressed, the system"/>
+                        <Button x:Name="SongsLogTab" Content="Songs log" Theme="{StaticResource BoxTab}" Padding="10,4" Click="LogKind_Click" Tag=""
+                                ToolTip.Tip="Only the songs: from what time to what time each one played, where it was picked from, and its file"/>
+                    </StackPanel>
+                    <!-- (WPF: DisplayMemberPath="Text"; the items are ComboItem<DateTime>) -->
+                    <ComboBox x:Name="LogDayCombo" DockPanel.Dock="Right" Width="150" DisplayMemberBinding="{Binding Text}" SelectionChanged="LogDay_Changed"
+                              ToolTip.Tip="Which day's log to show"/>
+                    <TextBlock x:Name="LogCountText" Margin="10,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12"
+                               TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <DataGrid x:Name="PlayerLogGrid" Grid.Row="1" FontSize="12">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="66"/>
+                        <DataGridTextColumn Header="Type" Binding="{Binding KindText}" Width="72"/>
+                        <DataGridTextColumn Header="Title / what happened" Binding="{Binding Title}" Width="280"/>
+                        <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" Width="140"/>
+                        <DataGridTextColumn Header="Picked from" Binding="{Binding Source}" Width="180"/>
+                        <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="420"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <DataGrid x:Name="SongsLogGrid" Grid.Row="1" FontSize="12" IsVisible="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Start" Binding="{Binding Start}" Width="66"/>
+                        <DataGridTextColumn Header="End" Binding="{Binding End}" Width="66"/>
+                        <DataGridTextColumn Header="Played" Binding="{Binding Played}" Width="58"/>
+                        <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="240"/>
+                        <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" Width="140"/>
+                        <DataGridTextColumn Header="Picked from" Binding="{Binding Source}" Width="190"/>
+                        <DataGridTextColumn Header="How it ended" Binding="{Binding Ended}" Width="150"/>
+                        <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="420"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button Content="Open log folder" Theme="{StaticResource SmallButton}" Click="OpenLogs_Click"/>
+                    <Button Content="Open this log file" Theme="{StaticResource SmallButton}" Click="OpenLogFile_Click" Margin="6,0,0,0"
+                            ToolTip.Tip="Opens the file of the log shown here (a .csv file: Excel opens it)"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- ===== Library: folders on top, songs below, search at the bottom ===== -->
+            <Grid x:Name="LibraryPanel" Margin="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="0.34*" MinHeight="70"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*" MinHeight="160"/>
+                </Grid.RowDefinitions>
+
+                <!-- folders -->
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="2,0,0,4">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="LibRescanButton" Theme="{StaticResource IconButton}" Width="28" Height="28" FontSize="13" Click="Scan_Click"
+                                    ToolTip.Tip="Scan all library folders for new, changed and removed files" c:Vis.Option="Library|Rescan button">
+                                <!-- (WPF: the Segoe MDL2 refresh glyph E72C; MAC: a drawn icon) -->
+                                <c:Icon Kind="refresh" Width="13" Height="13"/>
+                            </Button>
+                            <Button Content="+ Add folder" Theme="{StaticResource SmallButton}" Padding="8,3" Margin="4,0,0,0" Click="LibFolderAdd_Click"
+                                    ToolTip.Tip="Add a music folder to the library (then press Rescan)" c:Vis.Option="Library|Add folder button"/>
+                        </StackPanel>
+                        <TextBlock Text="LIBRARY FOLDERS" Theme="{StaticResource SectionTitle}"/>
+                    </DockPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <!-- the folder tree, as in BK Audio Player: favourites and play history, then each library folder with its subfolders -->
+                        <!-- (WPF: ContextMenuOpening / PreviewMouseLeftButtonDown / PreviewMouseMove; here the bubbling Avalonia events, per the
+                             event table: ContextRequested, PointerPressed, PointerMoved) -->
+                        <ItemsControl x:Name="FolderChecks" Focusable="False"
+                                      ContextRequested="FolderTree_ContextMenuOpening"
+                                      PointerPressed="FolderTree_MouseDown" PointerMoved="FolderTree_MouseMove">
+                            <!-- the row's looks (WPF: DataTemplate.Triggers). The classes follow the row's FolderNode through bindings:
+                                 top = IsTop, scoped = IsScoped, sep = IsSeparator. Later styles win, as later WPF triggers did. -->
+                            <ItemsControl.Styles>
+                                <Style Selector="Border.frow">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="CornerRadius" Value="6"/>
+                                    <Setter Property="Margin" Value="0,0,4,1"/>
+                                    <Setter Property="MinHeight" Value="30"/>
+                                    <Setter Property="Cursor" Value="Hand"/>
+                                </Style>
+                                <!-- under the mouse -->
+                                <Style Selector="Border.frow:pointerover">
+                                    <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                </Style>
+                                <!-- a library folder (top row) under the mouse: its rescan / remove buttons show (hidden otherwise; set here,
+                                     not on the StackPanel, because a value set on the control itself would beat the style) -->
+                                <Style Selector="Border.frow StackPanel#acts">
+                                    <Setter Property="IsVisible" Value="False"/>
+                                </Style>
+                                <Style Selector="Border.frow.top:pointerover StackPanel#acts">
+                                    <Setter Property="IsVisible" Value="True"/>
+                                </Style>
+                                <!-- the folder (or list) whose songs are shown -->
+                                <Style Selector="Border.frow.scoped">
+                                    <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
+                                </Style>
+                                <Style Selector="Border.frow.scoped TextBlock#name">
+                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                </Style>
+                                <!-- the line between the lists and the folders -->
+                                <Style Selector="Border.frow.sep">
+                                    <Setter Property="MinHeight" Value="0"/>
+                                    <Setter Property="Height" Value="9"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                                    <Setter Property="CornerRadius" Value="0"/>
+                                    <Setter Property="Margin" Value="6,0,10,6"/>
+                                </Style>
+                                <!-- a row without subfolders keeps the chevron's room (WPF: ChevronVis = Hidden) -->
+                                <Style Selector="Button.chev.nokids">
+                                    <Setter Property="Opacity" Value="0"/>
+                                    <Setter Property="IsHitTestVisible" Value="False"/>
+                                </Style>
+                            </ItemsControl.Styles>
+                            <ItemsControl.ContextMenu>
+                                <ContextMenu/>
+                            </ItemsControl.ContextMenu>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <!-- (WPF bound Visibility to FolderNode's ChevronVis / CheckVis / SubVis / RowVis; here IsVisible follows the
+                                         FolderNode values they were made from: HasChildren, IsSeparator, IsTop, Sub. RowVis was always Visible.) -->
+                                    <Border x:Name="row" Classes="frow" Classes.top="{Binding IsTop}" Classes.scoped="{Binding IsScoped}" Classes.sep="{Binding IsSeparator}"
+                                            Padding="{Binding Indent}" ToolTip.Tip="{Binding Tip}" PointerReleased="FolderRow_Click">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" Classes="chev" Classes.nokids="{Binding !HasChildren}" Theme="{StaticResource BkIcon}"
+                                                    Width="20" Height="22" Click="FolderExpand_Click"
+                                                    IsVisible="{Binding !IsSeparator}" ToolTip.Tip="Show subfolders" Focusable="False">
+                                                <c:Icon Kind="{Binding Chevron}" Width="13" Height="13"/>
+                                            </Button>
+                                            <CheckBox DockPanel.Dock="Left" IsChecked="{Binding On, Mode=OneWay}" Click="FolderCheck_Click" VerticalAlignment="Center"
+                                                      Margin="2,0,6,0" IsVisible="{Binding IsTop}" Focusable="False"
+                                                      ToolTip.Tip="Untick to leave this folder's songs out of the list"/>
+                                            <c:Icon DockPanel.Dock="Left" Kind="{Binding IconKind}" Width="16" Height="16" Margin="2,0,8,0" Foreground="{DynamicResource Accent2Brush}"/>
+                                            <StackPanel x:Name="acts" DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Theme="{StaticResource BkIcon}" Width="24" Height="24" Click="FolderRescan_Click" ToolTip.Tip="Rescan this folder" Focusable="False">
+                                                    <c:Icon Kind="refresh" Width="13" Height="13"/>
+                                                </Button>
+                                                <Button Theme="{StaticResource BkIcon}" Width="24" Height="24" Click="FolderRemove_Click" ToolTip.Tip="Remove from the library (the files are not deleted)" Focusable="False">
+                                                    <c:Icon Kind="x" Width="13" Height="13"/>
+                                                </Button>
+                                            </StackPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" FontSize="11" Margin="6,0,6,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource MutedBrush}"/>
+                                            <StackPanel VerticalAlignment="Center" Opacity="{Binding Fade}">
+                                                <TextBlock x:Name="name" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                           IsVisible="{Binding Sub, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock x:Name="FolderChecksEmpty" Grid.Row="1" Theme="{StaticResource Help}" Margin="4,0" IsVisible="False"
+                               Text="No music folders yet. Press + Add folder, then Rescan. Import… below also sorts the files into categories."/>
+                </Grid>
+
+                <GridSplitter Grid.Row="1" Height="8" HorizontalAlignment="Stretch" Background="Transparent"
+                              ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                              ToolTip.Tip="Drag to give the folders or the songs more room"/>
+                <Border Grid.Row="1" Height="3" Width="48" CornerRadius="2" Background="{DynamicResource BorderBrush}" IsHitTestVisible="False"/>
+
+                <!-- songs -->
+                <Grid Grid.Row="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="2,0,0,6">
+                        <TextBlock Text="SONGS" Theme="{StaticResource SectionTitle}"/>
+                        <Button x:Name="LibraryScopeChip" DockPanel.Dock="Right" IsVisible="False" Click="LibraryScopeChip_Click" Padding="9,2" Margin="8,0,0,0"
+                                Theme="{StaticResource SmallButton}" ToolTip.Tip="Show the songs of all folders again"/>
+                        <Border Theme="{StaticResource Chip}" Margin="10,0,0,0" CornerRadius="9" HorizontalAlignment="Left">
+                            <TextBlock x:Name="LibraryStatus" Theme="{StaticResource ChipText}" TextTrimming="CharacterEllipsis"/>
+                        </Border>
+                    </DockPanel>
+                    <!-- filters: the kind, one per category list (MainWindow.Program.cs builds them), bookmarked, and the row colours -->
+                    <!-- (MAC: Avalonia's XAML wants a handler whose argument type is exactly the event's: LibraryFilter_Changed serves
+                         SelectionChanged (SelectionChangedEventArgs) and Click (RoutedEventArgs), so the C# has an overload for each) -->
+                    <WrapPanel Grid.Row="1" Margin="0,0,0,4">
+                        <WrapPanel c:Vis.Option="Library|Kind and category filters">
+                            <StackPanel Margin="0,0,8,4">
+                                <TextBlock Text="Kind" Theme="{StaticResource NavSub}"/>
+                                <ComboBox x:Name="KindFilter" MinWidth="104" SelectionChanged="LibraryFilter_Changed" ToolTip.Tip="Songs, jingles, sweepers or voice tracks"/>
+                            </StackPanel>
+                            <WrapPanel x:Name="ListFiltersHost"/>
+                            <CheckBox x:Name="BookmarkFilter" Content="Bookmarked" Margin="2,14,12,4" Click="LibraryFilter_Changed" VerticalAlignment="Top"/>
+                        </WrapPanel>
+                        <StackPanel Margin="0,0,8,4" c:Vis.Option="Library|Colour rows by">
+                            <TextBlock Text="Colour rows by" Theme="{StaticResource NavSub}"/>
+                            <ComboBox x:Name="ColorByFilter" MinWidth="104" SelectionChanged="ColorBy_Changed"
+                                      ToolTip.Tip="The dot before each title takes the colour of this list's value (colours: Settings › Categories)"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <!-- row colours (WPF: RowStyle DataTriggers) come from GridRowStyler classes set in code:
+                         Enabled == false -> "frozen" (muted, italic); played in the last hour (PlayedRecently, Settings › Library) -> "recent" (red) -->
+                    <DataGrid x:Name="LibraryGrid" Grid.Row="2" SelectionMode="Extended" BorderThickness="0"
+                              DoubleTapped="Library_DoubleClick" ContextRequested="LibraryMenu_Opening"
+                              PointerPressed="Library_MouseDown" PointerMoved="Library_MouseMove">
+                        <DataGrid.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Add to playlist" Click="LibraryAdd_Click"/>
+                                <MenuItem Header="Play next" Click="LibraryPlayNext_Click"/>
+                                <MenuItem Header="Pre-listen" Click="LibraryCue_Click"/>
+                                <Separator/>
+                                <MenuItem Header="Edit track…" Click="LibraryEdit_Click"/>
+                                <MenuItem Header="Change selected tracks…" Click="LibraryMassChange_Click"/>
+                                <MenuItem x:Name="LibSetList1" Header="Set Type…" Tag="1" Click="LibrarySetList_Click"/>
+                                <MenuItem x:Name="LibSetList2" Header="Set Language…" Tag="2" Click="LibrarySetList_Click"/>
+                                <MenuItem x:Name="LibSetList3" Header="Set Mood…" Tag="3" Click="LibrarySetList_Click"/>
+                                <MenuItem x:Name="LibSetList4" Header="Set Voice…" Tag="4" Click="LibrarySetList_Click"/>
+                                <MenuItem x:Name="LibAutoPickItem" Header="AUTO may pick it" Click="LibraryAutoPick_Click"
+                                          ToolTip.Tip="Untick to keep the selected tracks out of AUTO and the clocks; they stay playable by hand"/>
+                                <MenuItem Header="Bookmark / remove bookmark" Click="LibraryBookmark_Click"/>
+                                <MenuItem Header="Enable / freeze" Click="LibraryToggleEnabled_Click"
+                                          ToolTip.Tip="A frozen track is greyed and never picked by AUTO"/>
+                                <Separator/>
+                                <MenuItem Header="Show in folder" Click="LibraryReveal_Click"/>
+                                <MenuItem Header="Remove from library" Click="LibraryRemove_Click"/>
+                            </ContextMenu>
+                        </DataGrid.ContextMenu>
+                        <DataGrid.Columns>
+                            <!-- the dot: colour of the value of "Colour rows by" -->
+                            <DataGridTemplateColumn Width="22" CanUserResize="False" CanUserSort="False" CanUserReorder="False">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Ellipse Width="9" Height="9" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                 Fill="{Binding RowColor, Converter={StaticResource HexBrush}}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Title" Width="1.4*" Binding="{Binding Title}"/>
+                            <DataGridTextColumn Header="Artist" Width="1*" Binding="{Binding Artist}"/>
+                            <DataGridTextColumn Header="Album" Width="0.9*" Binding="{Binding Album}"/>
+                            <!-- MAC: Avalonia cannot name a DataGridColumn (x:Name becomes a Name property, which a column does not have, and
+                                 no field is made for it). WPF's LibColList1..4 are the columns whose header TextBlock has Tag "list1".."list4":
+                                 LibraryGrid.Columns[4], [5], [6] and [7] (the Columns order stays the same when the user drags columns around). -->
+                            <DataGridTemplateColumn Width="1*" SortMemberPath="List1Text">
+                                <DataGridTemplateColumn.Header><TextBlock Text="Type" Tag="list1"/></DataGridTemplateColumn.Header>
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ItemsControl ItemsSource="{Binding List1Tags}" VerticalAlignment="Center" Focusable="False">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border CornerRadius="8" Padding="6,0,7,1" Margin="0,0,4,0" Background="{DynamicResource Panel2Brush}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Ellipse Width="7" Height="7" Margin="0,0,5,0" VerticalAlignment="Center"
+                                                                     Fill="{Binding Color, Converter={StaticResource HexBrush}}"/>
+                                                            <TextBlock Text="{Binding Name}" FontSize="11.5"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Width="0.7*" Binding="{Binding List2Text}">
+                                <DataGridTextColumn.Header><TextBlock Text="Language" Tag="list2"/></DataGridTextColumn.Header>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Width="0.7*" Binding="{Binding List3Text}">
+                                <DataGridTextColumn.Header><TextBlock Text="Mood" Tag="list3"/></DataGridTextColumn.Header>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Width="0.7*" Binding="{Binding List4Text}">
+                                <DataGridTextColumn.Header><TextBlock Text="Voice" Tag="list4"/></DataGridTextColumn.Header>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Kind" Width="56" Binding="{Binding Kind}"/>
+                            <DataGridTextColumn Header="Length" Width="56" Binding="{Binding Duration, Converter={StaticResource Dur}}"/>
+                            <DataGridTextColumn Header="Plays" Width="52" Binding="{Binding PlayCount}"/>
+                            <DataGridTextColumn Header="Last played" Width="104" Binding="{Binding LastPlayed, Converter={StaticResource Ago}}" SortMemberPath="LastPlayed"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <!-- count and average length, what red means, a hidden list column, where to set the lists -->
+                    <WrapPanel x:Name="LibraryHints" Grid.Row="3" Margin="2,6,0,0" c:Vis.Option="Library|Count and hints line">
+                        <TextBlock x:Name="LibrarySummary" FontSize="11.5" Foreground="{DynamicResource TextBrush}" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                        <StackPanel x:Name="LibraryRedHint" Orientation="Horizontal" Margin="0,0,14,0">
+                            <TextBlock Text="Red" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LibraryRedText" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="LibraryHiddenHint" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="LibrarySetHint" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                    </WrapPanel>
+                    <WrapPanel Grid.Row="4" Margin="0,8,0,0">
+                        <Button x:Name="CueButton" Content="Pre-listen" Theme="{StaticResource SmallButton}" Click="LibraryCue_Click" Margin="0,0,6,6"
+                                ToolTip.Tip="Hear the selected track on the pre-listen sound card, not on air" c:Vis.Option="Library|Pre-listen button"/>
+                        <Button Content="Import…" Theme="{StaticResource SmallButton}" Click="LibraryImport_Click" Margin="0,0,6,6"
+                                ToolTip.Tip="Add a folder to the library and sort its files into categories" c:Vis.Option="Library|Import button"/>
+                        <Button Content="Categories…" Theme="{StaticResource SmallButton}" Click="LibraryCategories_Click" Margin="0,0,6,6" c:Vis.Option="Library|Categories button"
+                                ToolTip.Tip="The four song lists and their values: Settings › Categories"/>
+                        <Button Content="Change selected…" Theme="{StaticResource SmallButton}" Click="LibraryMassChange_Click" Margin="0,0,6,6"
+                                ToolTip.Tip="Mass change: categories, kind, AUTO, rest, enabled" c:Vis.Option="Library|Change selected button"/>
+                        <Button Content="Edit…" Theme="{StaticResource SmallButton}" Click="LibraryEdit_Click" Margin="0,0,6,6" c:Vis.Option="Library|Edit button"/>
+                        <Button Content="Play next" Theme="{StaticResource SmallButton}" Click="LibraryPlayNext_Click" Margin="0,0,6,6"
+                                ToolTip.Tip="Insert right after the track on air" c:Vis.Option="Library|Play next button"/>
+                        <Button Content="Add to playlist" Theme="{StaticResource PrimaryButton}" Click="LibraryAdd_Click" Padding="12,5" Margin="0,0,6,6"
+                                c:Vis.Option="Library|Add to playlist button"/>
+                    </WrapPanel>
+                    <Grid x:Name="SearchBoxHost" Grid.Row="5" Margin="0,2,0,0" c:Vis.Option="Library|Search box">
+                        <TextBox x:Name="SearchBox" TextChanged="Search_TextChanged" Padding="30,7,8,7"
+                                 ToolTip.Tip="Words must all match title, artist, album or genre. Only the ticked folders are searched."/>
+                        <!-- (WPF: the Segoe MDL2 search glyph E721; MAC: a drawn icon) -->
+                        <c:Icon x:Name="SearchGlyph" Kind="search" Width="13" Height="13" Foreground="{DynamicResource MutedBrush}" Margin="10,0,0,0"
+                                VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"/>
+                        <TextBlock x:Name="SearchHint" Text="Search songs in the ticked folders…" Margin="32,0,0,0" IsHitTestVisible="False"
+                                   Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            <!-- ===== YouTube ===== -->
+            <Grid x:Name="YouTubePanel" Margin="8" DragDrop.AllowDrop="True" DragDrop.DragOver="YtPanel_DragOver" DragDrop.Drop="YtPanel_Drop">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid c:Vis.Option="YouTube|Search or link box">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid x:Name="YtBoxHost">
+                        <!-- (WPF: DataObject.Pasting="YtBox_Pasting"; Avalonia: the TextBox's PastingFromClipboard event, RoutedEventArgs:
+                             the handler reads the clipboard text itself and sets e.Handled = true to keep it out of the box) -->
+                        <TextBox x:Name="YtBox" TextChanged="YtBox_TextChanged" KeyDown="YtBox_KeyDown" PastingFromClipboard="YtBox_Pasting"
+                                 ToolTip.Tip="Type words to search YouTube, or paste links — one or many: videos, Shorts, playlists, a channel’s live page"/>
+                        <TextBlock x:Name="YtHint" Text="Search YouTube, or paste links — one or many: videos, Shorts, playlists, a channel’s live page…" Margin="10,0,0,0" IsHitTestVisible="False"
+                                   Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                    <Button x:Name="YtSearchButton" Grid.Column="1" Content="Search" Theme="{StaticResource PrimaryButton}" Click="YtSearch_Click"
+                            Margin="6,0,0,0" Padding="14,5"/>
+                </Grid>
+                <!-- what a video added becomes (BK Audio Player's Stream / Download), and the live channels -->
+                <DockPanel Grid.Row="1" Margin="0,8,0,0">
+                    <Button x:Name="YtLiveButton" DockPanel.Dock="Right" Theme="{StaticResource SmallButton}" Click="YtLive_Click" Margin="6,0,0,0"
+                            ToolTip.Tip="YouTube live channels: play what a channel streams live now (Settings › YouTube)" c:Vis.Option="YouTube|Live channels button">
+                        <StackPanel Orientation="Horizontal">
+                            <c:Icon Kind="rec" Width="10" Height="10" Foreground="{DynamicResource MuteOnBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="YtLiveButtonText" Text="Live channels" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" ClipToBounds="True" c:Vis.Option="YouTube|Play or Download switch">
+                        <TextBlock Text="A video added is" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <Button x:Name="YtModePlay" Content="Played" Theme="{StaticResource BoxTab}" Padding="10,3" Click="YtMode_Click" Tag="active"
+                                ToolTip.Tip="Played from YouTube: kept for a while in the downloads, then removed (Settings › YouTube)"/>
+                        <Button x:Name="YtModeDownload" Content="Downloaded" Theme="{StaticResource BoxTab}" Padding="10,3" Click="YtMode_Click" Tag=""
+                                ToolTip.Tip="Downloaded: kept in the save folder (Settings › YouTube), and played from there"/>
+                        <TextBlock x:Name="YtModeText" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+                <!-- yt-dlp or ffmpeg is missing: what to do, with buttons that do it (no hunting for the right Settings section) -->
+                <DockPanel x:Name="YtToolBar" Grid.Row="2" Margin="0,6,0,0" IsVisible="False">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
+                        <Button x:Name="YtToolInstall" Content="Install yt-dlp…" Theme="{StaticResource SmallButton}" Click="YtInstall_Click" Margin="0,0,6,0"
+                                ToolTip.Tip="Download yt-dlp from its official release page (it asks first)"/>
+                        <Button Content="Open Settings" Theme="{StaticResource SmallButton}" Click="YtToolSettings_Click"
+                                ToolTip.Tip="Settings › YouTube: the YouTube tools"/>
+                    </StackPanel>
+                    <TextBlock x:Name="YtToolNote" Foreground="{DynamicResource WarnBrush}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+                <!-- row colours (WPF: a RowStyle DataTrigger): a result that cannot be saved (CanSave == false) gets the GridRowStyler
+                     class "disabled" in code (muted, italic) -->
+                <DataGrid x:Name="YtGrid" Grid.Row="3" Margin="0,8" SelectionMode="Extended" IsReadOnly="True"
+                          DoubleTapped="YtGrid_DoubleClick" ContextRequested="YtGrid_ContextMenuOpening">
+                    <DataGrid.ContextMenu>
+                        <ContextMenu/>
+                    </DataGrid.ContextMenu>
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Title" Width="2*" Binding="{Binding Title}"/>
+                        <DataGridTextColumn Header="Channel" Width="1*" Binding="{Binding Channel}"/>
+                        <DataGridTemplateColumn Header="Time" Width="56">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <!-- (WPF: one TextBlock "t" whose DataTrigger on IsLive showed "LIVE" in bold, in MuteOnBrush) -->
+                                    <Panel>
+                                        <TextBlock x:Name="t" Text="{Binding Duration, Converter={StaticResource Dur}}" IsVisible="{Binding !IsLive}"/>
+                                        <TextBlock Text="LIVE" FontWeight="Bold" Foreground="{DynamicResource MuteOnBrush}" IsVisible="{Binding IsLive}"/>
+                                    </Panel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <!-- the downloads: one at a time in the background; each song goes into the playlist when it is ready (BK's status list) -->
+                <Border x:Name="YtJobsBox" Grid.Row="4" Margin="0,0,0,8" Padding="8,6" CornerRadius="6" Background="{DynamicResource Panel2Brush}"
+                        IsVisible="False" c:Vis.Option="YouTube|Downloads list">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Open folder" Theme="{StaticResource SmallButton}" Click="YtOpenFolder_Click" Margin="6,0,0,0"
+                                        ToolTip.Tip="Open the folder the sound is saved in"/>
+                                <Button Content="Clear finished" Theme="{StaticResource SmallButton}" Click="YtClearJobs_Click" Margin="6,0,0,0"
+                                        ToolTip.Tip="Remove finished items from this list"/>
+                            </StackPanel>
+                            <TextBlock x:Name="YtJobsTitle" Theme="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                            <ItemsControl x:Name="YtJobsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding State}" Foreground="{Binding StateBrush}" Margin="10,0,0,0" FontSize="12"
+                                                       MaxWidth="360" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding State}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <!-- (MAC: "Ctrl+V" is Cmd+V on a Mac: the code can pass this text through Ui.KeyText) -->
+                <TextBlock x:Name="YtStatus" Grid.Row="5" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap"
+                           Margin="0,0,0,6" Text="Search, or paste links (Ctrl+V anywhere in the player opens this tab with them). Select songs and add them: each one is downloaded in the background and goes into the playlist when it is ready."/>
+                <WrapPanel Grid.Row="6">
+                    <Button x:Name="YtCancelButton" Content="Cancel" Theme="{StaticResource SmallButton}" Click="YtCancel_Click" IsVisible="False" Margin="0,0,6,6"/>
+                    <Button Content="Save only" Theme="{StaticResource SmallButton}" Click="YtSaveOnly_Click" Margin="0,0,6,6"
+                            ToolTip.Tip="Just save the sound in the save folder (Settings › YouTube); nothing is added to the playlist"
+                            c:Vis.Option="YouTube|Save only button"/>
+                    <Button Content="Save to library…" Theme="{StaticResource SmallButton}" Click="YtSaveToLibrary_Click" Margin="0,0,6,6"
+                            ToolTip.Tip="Save the selected songs in a folder you choose, and add that folder to the library"
+                            c:Vis.Option="YouTube|Save to library button"/>
+                    <Button Content="Play next" Theme="{StaticResource SmallButton}" Click="YtPlayNext_Click" Margin="0,0,6,6"
+                            ToolTip.Tip="Insert right after the track on air" c:Vis.Option="YouTube|Play next button"/>
+                    <Button x:Name="YtAddButton" Content="Add to playlist" Theme="{StaticResource PrimaryButton}" Click="YtAdd_Click" Padding="12,5" Margin="0,0,6,6"
+                            c:Vis.Option="YouTube|Add to playlist button"/>
+                </WrapPanel>
+            </Grid>
+
+            <!-- ===== Settings (shown in the Settings window) ===== -->
+            <Grid x:Name="SettingsRoot">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="240"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                  <DockPanel>
+                    <!-- find a setting: only the sections that hold it stay in the list, and the matches are outlined (MainWindow.SettingsFind.cs) -->
+                    <StackPanel DockPanel.Dock="Top" Margin="10,10,10,0" c:Vis.Option="Settings|Find a setting box">
+                        <Grid>
+                            <TextBox x:Name="SettingsFind" Padding="28,5,26,5" TextChanged="SettingsFind_TextChanged" KeyDown="SettingsFind_KeyDown"
+                                     ToolTip.Tip="Type a word to find a setting (Ctrl+F). Enter: the next match · Esc: clear"/>
+                            <!-- (WPF: the Segoe MDL2 search glyph E721; MAC: a drawn icon) -->
+                            <c:Icon x:Name="SettingsFindGlyph" Kind="search" Width="13" Height="13" Margin="10,0,0,0"
+                                    Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"/>
+                            <TextBlock x:Name="SettingsFindHint" Text="Find a setting…" Margin="30,0,0,0" Foreground="{DynamicResource MutedBrush}"
+                                       VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            <Button x:Name="SettingsFindClear" Theme="{StaticResource IconButton}" Width="22" Height="22" HorizontalAlignment="Right" Margin="0,0,3,0"
+                                    Click="SettingsFindClear_Click" ToolTip.Tip="Clear (Esc)" IsVisible="False">
+                                <c:Icon Kind="x" Width="11" Height="11"/>
+                            </Button>
+                        </Grid>
+                        <TextBlock x:Name="SettingsFindInfo" Theme="{StaticResource NavSub}" Margin="2,4,0,0" TextWrapping="Wrap" IsVisible="False"/>
+                    </StackPanel>
+                    <ListBox x:Name="SettingsNav" Background="Transparent" BorderThickness="0" Padding="8" SelectionChanged="SettingsNav_Changed"
+                             ItemContainerTheme="{StaticResource NavItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBoxItem Tag="station"><StackPanel><TextBlock Text="Station &amp; look" FontWeight="SemiBold"/><TextBlock Text="Name in brackets, colour theme" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="sound"><StackPanel><TextBlock Text="Sound cards" FontWeight="SemiBold"/><TextBlock Text="On-air and pre-listen outputs" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="playback"><StackPanel><TextBlock Text="Playback" FontWeight="SemiBold"/><TextBlock Text="Repeat, queue mode, now-playing file" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="folders"><StackPanel><TextBlock Text="Folders" FontWeight="SemiBold"/><TextBlock Text="Folders in the playlist: how they play" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="jingles"><StackPanel><TextBlock Text="Jingles &amp; carts" FontWeight="SemiBold"/><TextBlock Text="Music level under jingles" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="auto"><StackPanel><TextBlock Text="Auto program" FontWeight="SemiBold"/><TextBlock Text="Clocks, week, day logs" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="library"><StackPanel><TextBlock Text="Library" FontWeight="SemiBold"/><TextBlock Text="Music folders" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="categories"><StackPanel><TextBlock Text="Categories" FontWeight="SemiBold"/><TextBlock Text="Four lists for songs, jingle groups" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="youtube"><StackPanel><TextBlock Text="YouTube" FontWeight="SemiBold"/><TextBlock Text="Tools, downloads, live channels" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="recording"><StackPanel><TextBlock Text="Recording" FontWeight="SemiBold"/><TextBlock Text="Record from, format, folder, schedules" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="remote"><StackPanel><TextBlock Text="Remote control" FontWeight="SemiBold"/><TextBlock Text="Phone remote, link, QR code" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="keys"><StackPanel><TextBlock Text="Keyboard" FontWeight="SemiBold"/><TextBlock Text="Media keys and shortcuts" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="startup"><StackPanel><TextBlock Text="Start-up &amp; sleep" FontWeight="SemiBold"/><TextBlock Text="Start with Windows, AUTO, sleep timer" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="backup"><StackPanel><TextBlock Text="Backup" FontWeight="SemiBold"/><TextBlock Text="Save and restore everything" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="exit"><StackPanel><TextBlock Text="Exit protection" FontWeight="SemiBold"/><TextBlock Text="Code needed to close the player" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="layout"><StackPanel><TextBlock Text="Layout" FontWeight="SemiBold"/><TextBlock Text="Boxes, tabs, widths, lock" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="showhide"><StackPanel><TextBlock Text="Show / hide" FontWeight="SemiBold"/><TextBlock Text="Every button, part and list column" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="about"><StackPanel><TextBlock Text="About" FontWeight="SemiBold"/><TextBlock Text="Logo, version, data folder" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                    </ListBox>
+                  </DockPanel>
+                </Border>
+
+                <ScrollViewer x:Name="SettingsScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="SettingsPages" Margin="26,18,26,26" MaxWidth="760" HorizontalAlignment="Left">
+
+                        <!-- station & look -->
+                        <StackPanel Tag="station">
+                            <TextBlock Text="Station &amp; look" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}" Text="The name of your station and the colours of the player."/>
+                            <TextBlock Text="STATION NAME" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}" Text="Shown in brackets after the application name: Radio Station Console (your name)."/>
+                            <TextBox x:Name="StationNameBox" Margin="0,6,0,0" MaxLength="60" LostFocus="StationName_LostFocus"/>
+                            <TextBlock Text="THEME" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <ComboBox x:Name="ThemeCombo" DisplayMemberBinding="{Binding Name}" Margin="0,6,0,0" SelectionChanged="Theme_Changed"/>
+                        </StackPanel>
+
+                        <!-- sound cards -->
+                        <StackPanel Tag="sound">
+                            <TextBlock Text="Sound cards" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}" Text="The same choices are also in the row under the player buttons."/>
+                            <TextBlock Text="SOUND CARD (ON AIR)" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <ComboBox x:Name="DeviceCombo" DisplayMemberBinding="{Binding Name}" Margin="0,6,0,0" SelectionChanged="Device_Changed"/>
+                            <TextBlock x:Name="DeviceStatus" Theme="{StaticResource Help}"/>
+                            <Button Content="Test beep" Theme="{StaticResource SmallButton}" Click="TestBeepMain_Click" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                    ToolTip.Tip="Plays a short tone on the on-air sound card"/>
+                            <TextBlock Text="PRE-LISTEN SOUND CARD (HEADPHONES)" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="A second sound card for auditioning tracks (Library tab, Pre-listen) without putting them on air. If this card is unplugged, pre-listen stays silent; it never plays on the on-air card."/>
+                            <ComboBox x:Name="CueCombo" DisplayMemberBinding="{Binding Name}" Margin="0,6,0,0" SelectionChanged="CueDevice_Changed"/>
+                            <TextBlock x:Name="CueStatus" Theme="{StaticResource Help}"/>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="110"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="44"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Pre-listen level" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                <c:ScrubBar x:Name="CueVolumeBar" Grid.Column="1" Height="16" Fill="{DynamicResource Accent2Brush}"/>
+                                <TextBlock x:Name="CueVolumeText" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Button Content="Test beep" Theme="{StaticResource SmallButton}" Click="TestBeepCue_Click" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                    ToolTip.Tip="Plays a short tone on the pre-listen sound card"/>
+                        </StackPanel>
+
+                        <!-- playback -->
+                        <StackPanel Tag="playback">
+                            <TextBlock Text="Playback" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}" Text="Loop all, Stop after each song, Clear at end and Remove played are also the light-up buttons left of the player buttons."/>
+                            <CheckBox x:Name="RepeatCheck" Content="Loop all: start the playlist again from the top when it reaches the end" Margin="0,16,0,0" Click="LoopAll_Click"/>
+                            <CheckBox x:Name="QueueCheck" Content="Remove played: each song leaves the playlist after it has played (or when Next skips it)" Margin="0,6,0,0" Click="RemovePlayed_Click"/>
+                            <CheckBox x:Name="StopEachCheck" Content="Stop after each song (cue mode): press Play for the next one" Margin="0,6,0,0" Click="StopEach_Click"/>
+                            <CheckBox x:Name="ClearEndCheck" Content="Clear at end: empty the playlist when its last song has finished" Margin="0,6,0,0" Click="ClearEnd_Click"/>
+                            <CheckBox x:Name="AutoScrollCheck" Content="Keep the playing track in view" Margin="0,6,0,0" IsChecked="True"/>
+
+                            <TextBlock Text="FADE-OUT LENGTH" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="How long the Fade button (beside Play) takes to fade the music out. The small box beside the button can choose another time for the moment; the time chosen here is shown there in yellow."/>
+                            <ComboBox x:Name="FadeLenCombo" Width="180" HorizontalAlignment="Left" Margin="0,6,0,0" DisplayMemberBinding="{Binding Text}" SelectionChanged="FadeLenDefault_Changed"/>
+
+                            <TextBlock Text="BETWEEN SONGS" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Crossfade: the next song starts while this one fades out. Silence: a pause of a few seconds between the songs instead (then they do not crossfade). The small button beside the volume shows what is set; click it to change it."/>
+                            <Grid Margin="0,8,0,0" MaxWidth="520" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="110"/>
+                                    <ColumnDefinition Width="320"/>
+                                    <ColumnDefinition Width="50"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Crossfade" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                <c:ScrubBar x:Name="CrossfadeBar" Grid.Column="1" Height="16" Fill="{DynamicResource WarnBrush}" ToolTip.Tip="Crossfade between songs, 0 to 12 seconds"/>
+                                <TextBlock x:Name="CrossfadeText" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Grid Margin="0,8,0,0" MaxWidth="520" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="110"/>
+                                    <ColumnDefinition Width="200"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Silence" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="GapCombo" Grid.Column="1" DisplayMemberBinding="{Binding Text}" SelectionChanged="Gap_Changed"/>
+                            </Grid>
+
+                            <TextBlock Text="ANNOUNCEMENT BUTTON" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <CheckBox x:Name="AnnounceCheck" Content="Announcement button — lowers the music to" VerticalAlignment="Center" Click="AnnounceSetting_Click"/>
+                                <ComboBox x:Name="AnnounceLevelCombo" Width="74" Margin="8,0,8,0" DisplayMemberBinding="{Binding Text}" SelectionChanged="AnnounceLevel_Changed"/>
+                                <TextBlock Text="of its volume" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="A button beside the volume (and the key A): press it before you speak into the microphone — the music goes down softly and keeps playing; press it again and it comes back up. Schedules, the playlist and the timers go on as usual meanwhile."/>
+                            <TextBlock Text="NOW PLAYING FILE" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Rewritten on every track change, for stream encoders, overlays or websites. Placeholders: {artist} {title} {album} {genre}"/>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="NowPlayingFileBox" LostFocus="Options_LostFocus"/>
+                                <Button Grid.Column="1" Content="Browse…" Theme="{StaticResource SmallButton}" Margin="6,0,0,0" Click="NowPlayingBrowse_Click"/>
+                                <Button Grid.Column="2" Content="Off" Theme="{StaticResource SmallButton}" Margin="6,0,0,0" Click="NowPlayingOff_Click"/>
+                            </Grid>
+                            <TextBox x:Name="NowPlayingFormatBox" Margin="0,6,0,0" LostFocus="Options_LostFocus"/>
+                        </StackPanel>
+
+                        <!-- folders in the playlist (as BK Audio Player's "Folders in the queue") -->
+                        <StackPanel Tag="folders">
+                            <TextBlock Text="Folders in the playlist" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="A folder can go into the playlist as one row: when its turn comes, some of its songs play, then the playlist goes on. Every folder row plays as set here, unless it has options of its own (right-click the row › Folder options…). A change is used from each folder's next turn."/>
+                            <CheckBox x:Name="FolderAskCheck" Margin="0,16,0,0" Click="FolderAsk_Click"
+                                      Content="Ask when a folder is dropped on the playlist: add it as a folder, or add all its songs"/>
+                            <TextBlock Theme="{StaticResource Help}" Margin="22,2,0,0"
+                                       Text="Not ticked: a dropped folder adds all its songs, as before. (The same switch is in Show / hide › Playlist.) The playlist's tools menu also has &#x201C;Add a folder (plays some songs in turn)&#x2026;&#x201D;."/>
+
+                            <TextBlock Text="HOW A FOLDER PLAYS" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <StackPanel x:Name="FolderSettingsHost" Margin="0,8,0,0" MaxWidth="700" HorizontalAlignment="Left"/>
+                            <Button Content="Back to the usual options" Theme="{StaticResource SmallButton}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                    Click="FolderDefaultsReset_Click" ToolTip.Tip="4 songs at random, whole songs, round by round, then the playlist goes on"/>
+                        </StackPanel>
+
+                        <!-- jingles -->
+                        <StackPanel Tag="jingles">
+                            <TextBlock Text="Jingles &amp; carts" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}" Text="The pads themselves are in the Jingles tab: right-click a pad to give it a file."/>
+                            <CheckBox x:Name="DuckCheck" Content="Lower the music while a jingle plays" Margin="0,16,0,0" Click="Options_Click"/>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="110"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="44"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Music level" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                <c:ScrubBar x:Name="DuckBar" Grid.Column="1" Height="16" Fill="{DynamicResource WarnBrush}"/>
+                                <TextBlock x:Name="DuckText" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- auto program -->
+                        <StackPanel Tag="auto">
+                            <TextBlock Text="Auto program" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Clocks (the order of song categories in an hour), the weekly grid of clocks and the day logs are made in the Auto program window. Today's hours are also in the Scheduler tab, and AUTO is the button at the top right."/>
+                            <Button Content="Open Auto program…" Theme="{StaticResource PrimaryButton}" Click="AutoProgram_Click" HorizontalAlignment="Left"
+                                    Padding="12,5" Margin="0,14,0,0"/>
+                        </StackPanel>
+
+                        <!-- library & youtube -->
+                        <!-- recording: everything about a recording (as BK Audio Player's Settings › Recording) — MainWindow.Recorder.cs -->
+                        <StackPanel Tag="recording">
+                            <TextBlock Text="Recording" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="The Recorder is a part of its own: the red Record button at the top right, above AUTO. It records from a microphone, a line input or a mixer — whatever the music is doing — and has only Record, Pause, Marker, Stop and the recording volume. Everything else about a recording is chosen here."/>
+
+                            <TextBlock Text="RECORD FROM" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <DockPanel Margin="0,6,0,0" MaxWidth="600" HorizontalAlignment="Left">
+                                <Button DockPanel.Dock="Right" Content="Refresh" Theme="{StaticResource SmallButton}" Click="RecSourceRefresh_Click" Margin="8,0,0,0"
+                                        ToolTip.Tip="Look for sound inputs again (after plugging one in)"/>
+                                <ComboBox x:Name="RecSourceCombo" MinWidth="380" SelectionChanged="RecSource_Changed"
+                                          ToolTip.Tip="Every sound input this computer has — and the player itself"/>
+                            </DockPanel>
+                            <TextBlock x:Name="RecSourceNote" Theme="{StaticResource Help}"/>
+
+                            <TextBlock Text="FORMAT" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <ComboBox x:Name="RecFormatCombo" Width="380" HorizontalAlignment="Left" Margin="0,6,0,0" SelectionChanged="RecFormat_Changed"/>
+                            <StackPanel x:Name="RecKbpsRow" Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBlock Text="MP3 quality" Width="120" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="RecKbpsCombo" Width="260" SelectionChanged="RecKbps_Changed"/>
+                            </StackPanel>
+                            <CheckBox x:Name="RecMonoCheck" Content="Mono — one channel (enough for a talk; WAV and FLAC files are half the size)" Margin="0,10,0,0" Click="RecOption_Click"/>
+                            <TextBlock x:Name="RecSizeNote" Theme="{StaticResource Help}"/>
+
+                            <TextBlock Text="STOP AND MARKERS" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <CheckBox x:Name="RecConfirmCheck" Content="Ask before “Stop and save” ends a recording" Margin="0,6,0,0" Click="RecOption_Click"/>
+                            <CheckBox x:Name="RecMarkListCheck" Content="Also keep the markers as a list beside the recording (a .csv file: Excel opens it, Adobe Audition imports it)"
+                                      Margin="0,6,0,0" Click="RecOption_Click"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Markers: while it records, click the flag beside the red time at the top right, or Marker in the Recorder (or press M there). A WAV or MP3 file keeps its markers inside: Adobe Audition and other editors show them at their places, as Marker 01, Marker 02 … A FLAC file can’t hold them: it gets the list beside it."/>
+
+                            <TextBlock Text="FILE NAME" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <TextBlock Text="File name starts with" Width="150" VerticalAlignment="Center"/>
+                                <TextBox x:Name="RecPrefixBox" Width="260" MaxLength="60" TextChanged="RecPrefix_Changed" ToolTip.Tip="For example “Murli class”; the date and time are added"/>
+                            </StackPanel>
+                            <TextBlock x:Name="RecNameNote" Theme="{StaticResource Help}"/>
+
+                            <TextBlock Text="FOLDER" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Text="Recordings are saved in this folder" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="RecFolderText" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="Choose folder…" Theme="{StaticResource SmallButton}" Click="RecChooseFolder_Click"/>
+                                <Button Content="Open folder" Theme="{StaticResource SmallButton}" Click="RecOpenFolder_Click"/>
+                                <Button Content="Open the Recorder" Theme="{StaticResource SmallButton}" Click="RecWin_Click"/>
+                            </WrapPanel>
+
+                            <TextBlock Text="WHILE IT RECORDS" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <CheckBox x:Name="RecAwakeCheck" Content="Keep the computer awake while a recording runs (it never goes to sleep in the middle of one)"
+                                      Margin="0,6,0,0" Click="RecOption_Click"/>
+                            <Grid Margin="0,8,0,0" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="300"/>
+                                    <ColumnDefinition Width="220"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Start a new file every" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="RecSplitCombo" Grid.Column="1" SelectionChanged="RecExtra_Changed"/>
+                                <TextBlock Grid.Row="1" Text="Warn when nothing has come in for" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                                <ComboBox x:Name="RecSilenceCombo" Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" SelectionChanged="RecExtra_Changed"/>
+                                <TextBlock Grid.Row="2" Text="Stop and save when the disk has less free than" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                                <ComboBox x:Name="RecDiskCombo" Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" SelectionChanged="RecExtra_Changed"/>
+                            </Grid>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="A new file every …: the recording goes on without a gap, and each file has the time it starts in its name — handy for keeping a record of what went on air, hour by hour. The warning: the red button flashes orange and says so, so a microphone left off or a loose cable is noticed. The disk: the recording is saved before the disk is full, so nothing is lost."/>
+
+                            <TextBlock Text="RECORDING SCHEDULES" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="The Recorder starts and stops by itself at set times: after a number of minutes, at a time of the clock, or when you stop it. They are listed in the Recorder (the microphone button at the top right) and on the Scheduler tab."/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="Add recording schedule…" Theme="{StaticResource SmallButton}" Click="RecSchedAdd_Click"/>
+                                <Button Content="All recording schedules…" Theme="{StaticResource SmallButton}" Click="RecSchedList_Click"/>
+                            </WrapPanel>
+                            <TextBlock Theme="{StaticResource Help}" Margin="0,14,0,0"
+                                       Text="A change made while a recording is running counts from the next recording. The Recorder’s buttons can be hidden in Show / hide › Top bar (while it records they stay)."/>
+                        </StackPanel>
+
+                        <StackPanel Tag="library">
+                            <TextBlock Text="Library" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}" Text="The folders are also listed at the top of the Library tab, where you can tick which ones to show. YouTube has a section of its own: Settings › YouTube."/>
+                            <TextBlock Text="MUSIC LIBRARY FOLDERS" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <ListBox x:Name="FolderList" Height="110" Margin="0,6,0,0"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="Add folder…" Theme="{StaticResource SmallButton}" Click="LibFolderAdd_Click"/>
+                                <Button Content="Remove" Theme="{StaticResource SmallButton}" Click="LibFolderRemove_Click"/>
+                                <Button x:Name="ScanButton" Content="Scan now" Theme="{StaticResource PrimaryButton}" Click="Scan_Click" Padding="12,5"/>
+                            </WrapPanel>
+                            <TextBlock Text="THE SONG LIST" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBlock Text="Show in red the songs played in the last" VerticalAlignment="Center"/>
+                                <TextBox x:Name="RecentMinutesBox" Width="50" Margin="8,0,8,0" LostFocus="RecentMinutes_LostFocus"/>
+                                <TextBlock Text="minutes" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Theme="{StaticResource Help}" Text="0 = never. Their rows turn red in the Library, so a song that just played is easy to see. The categories of the songs: Settings › Categories."/>
+                        </StackPanel>
+
+                        <!-- categories: the four song lists and the jingle / sweeper / voice track lists — MainWindow.Categories.cs -->
+                        <StackPanel Tag="categories">
+                            <TextBlock Text="Categories" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Each track can be marked on four lists at the same time. Rename a list to suit the station, and leave one empty if you don't need it. Clock lines and rules can combine the lists."/>
+                            <StackPanel x:Name="CategoriesHost" Margin="0,14,0,0"/>
+                        </StackPanel>
+
+                        <!-- YouTube (a section of its own, as BK Audio Player's Settings › YouTube) — MainWindow.YouTube.cs / MainWindow.YouTubeMore.cs -->
+                        <StackPanel Tag="youtube">
+                            <TextBlock Text="YouTube" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="The YouTube tab searches YouTube and plays or saves the sound of videos: paste one link or many — videos, Shorts, whole playlists, a channel’s live page — or press Ctrl+V anywhere in the player, or drag a link from your browser onto it. Only the sound plays. Downloading is only for your own videos or videos you have permission to download (and to broadcast)."/>
+
+                            <TextBlock Text="THE YOUTUBE TOOL (YT-DLP)" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="The free yt-dlp tool reads YouTube. Nothing is downloaded until you press Install (it asks first). ffmpeg is not downloaded: install it yourself if you want MP3 files and live streams — without it the sound is kept as the original M4A."/>
+                            <TextBlock x:Name="YtToolStatus" Theme="{StaticResource Help}" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="YtToolAge" Theme="{StaticResource Help}" Margin="0,4,0,0" Foreground="{DynamicResource WarnBrush}" IsVisible="False"/>
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button x:Name="YtInstallButton" Content="Install yt-dlp…" Theme="{StaticResource SmallButton}" Click="YtInstall_Click"
+                                        ToolTip.Tip="Downloads yt-dlp from its official GitHub release page and checks it against the published checksum"/>
+                                <Button Content="Check tools" Theme="{StaticResource SmallButton}" Click="YtCheckTools_Click"/>
+                                <Button Content="Open the tools folder" Theme="{StaticResource SmallButton}" Click="YtOpenTools_Click"
+                                        ToolTip.Tip="Put ffmpeg.exe (and deno.exe, if you want) here"/>
+                            </WrapPanel>
+
+                            <TextBlock Text="WHEN SONGS ARE ADDED" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="A video added is" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="YtModeCombo" Grid.Column="1" DisplayMemberBinding="{Binding Text}" SelectionChanged="YtSettings_Changed"/>
+                                <TextBlock Grid.Row="1" Text="Pasted links go to" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,6,0,0"/>
+                                <ComboBox x:Name="YtWhereCombo" Grid.Row="1" Grid.Column="1" Margin="0,6,0,0" DisplayMemberBinding="{Binding Text}" SelectionChanged="YtSettings_Changed"/>
+                                <TextBlock Grid.Row="2" Text="Download quality" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,6,0,0"/>
+                                <ComboBox x:Name="YtQualityCombo" Grid.Row="2" Grid.Column="1" Margin="0,6,0,0" DisplayMemberBinding="{Binding Text}" SelectionChanged="YtSettings_Changed"/>
+                            </Grid>
+                            <TextBlock x:Name="YtModeNote" Theme="{StaticResource Help}"/>
+
+                            <TextBlock Text="SAVE FOLDER" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Text="Downloads and “Save only” keep the sound in this folder" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="YtFolderText" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="Choose folder…" Theme="{StaticResource SmallButton}" Click="YtChooseFolder_Click"/>
+                                <Button Content="Open folder" Theme="{StaticResource SmallButton}" Click="YtOpenFolder_Click"/>
+                            </WrapPanel>
+                            <CheckBox x:Name="YtAddLibCheck" Content="Add the save folder to the library" Margin="0,8,0,0" Click="YtAddLib_Click"/>
+
+                            <TextBlock Text="YOUTUBE LIVE CHANNELS" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Kept by the channel’s live page — youtube.com/@name/live or youtube.com/channel/UC…/live — so they always play what the channel streams live now. A live stream’s own link (watch?v=…) stops working when that broadcast ends (many channels start a new one every day). They are listed on the YouTube tab and can be put in the Scheduler. A live stream plays from the internet through ffmpeg, shows its time going up, and reconnects by itself when the internet drops."/>
+                            <StackPanel x:Name="YtChannelList" Margin="0,8,0,0"/>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid>
+                                    <TextBox x:Name="YtChannelUrlBox" KeyDown="YtChannelBox_KeyDown" TextChanged="YtChannelBox_TextChanged"/>
+                                    <TextBlock x:Name="YtChannelUrlHint" Text="Channel’s live page: youtube.com/@name/live" Margin="10,0,0,0" IsHitTestVisible="False"
+                                               Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                </Grid>
+                                <Grid Grid.Column="1" Margin="6,0,0,0">
+                                    <TextBox x:Name="YtChannelNameBox" MaxLength="80" KeyDown="YtChannelBox_KeyDown" TextChanged="YtChannelBox_TextChanged"/>
+                                    <TextBlock x:Name="YtChannelNameHint" Text="Name (optional)" Margin="10,0,0,0" IsHitTestVisible="False"
+                                               Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                </Grid>
+                                <Button x:Name="YtChannelAddButton" Grid.Column="2" Content="Add" Theme="{StaticResource SmallButton}" Margin="6,0,0,0" Click="YtChannelAdd_Click"/>
+                            </Grid>
+                            <TextBlock x:Name="YtChannelNote" Theme="{StaticResource Help}" Margin="0,4,0,0"/>
+
+                            <TextBlock Text="SIGN-IN AND THE DOWNLOADS FOLDER" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Use cookies from" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                                           ToolTip.Tip="Only needed for age-restricted or sign-in-only videos. yt-dlp reads the browser's YouTube cookies on this PC."/>
+                                <ComboBox x:Name="YtCookiesCombo" Grid.Column="1" DisplayMemberBinding="{Binding Text}" SelectionChanged="YtSettings_Changed"/>
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Keep downloads up to" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                                           ToolTip.Tip="Songs played from YouTube (not downloaded to the save folder) are kept here for a while, then removed — never while they are in the playlist"/>
+                                <ComboBox x:Name="YtCacheCombo" Grid.Column="1" DisplayMemberBinding="{Binding Text}" SelectionChanged="YtSettings_Changed"/>
+                            </Grid>
+                            <TextBlock x:Name="YtCacheText" Theme="{StaticResource Help}" Margin="0,6,0,0"/>
+                            <Button Content="Clear downloaded songs" Theme="{StaticResource SmallButton}" Click="YtClearCache_Click" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                    ToolTip.Tip="Deletes saved YouTube songs that are not in the playlist"/>
+                        </StackPanel>
+
+                        <!-- remote control -->
+                        <StackPanel Tag="remote">
+                            <TextBlock Text="Remote control" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Control the player from a phone on the same Wi-Fi: play, pause, next, volume, the queue, library search and AUTO. Open the link or scan the QR code. Anyone with the link can control the player, so keep it private."/>
+                            <CheckBox x:Name="RemoteEnabledCheck" Content="Turn the remote control on" Margin="0,16,0,0" Click="Remote_Changed"/>
+                            <CheckBox x:Name="RemoteLanCheck" Content="Allow other devices on the network (needed for a phone)" Margin="0,6,0,0" Click="Remote_Changed"/>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="80"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Port" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBox x:Name="RemotePortBox" Grid.Column="1" MaxLength="5" LostFocus="Remote_Changed"/>
+                                <TextBlock Text="Key" Grid.Column="2" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="14,0,8,0"/>
+                                <TextBox x:Name="RemoteKeyBox" Grid.Column="3" IsReadOnly="True"/>
+                                <Button Content="New key" Grid.Column="4" Theme="{StaticResource SmallButton}" Click="RemoteNewKey_Click" Margin="6,0,0,0"
+                                        ToolTip.Tip="Makes a new key. Links and QR codes made before stop working."/>
+                            </Grid>
+                            <TextBlock x:Name="RemoteStatus" Theme="{StaticResource Help}" Margin="0,6,0,0"/>
+                            <TextBox x:Name="RemoteUrlBox" IsReadOnly="True" Margin="0,6,0,0"/>
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button Content="Copy link" Theme="{StaticResource SmallButton}" Click="RemoteCopy_Click"/>
+                                <Button Content="Show QR code" Theme="{StaticResource SmallButton}" Click="RemoteQr_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <!-- keyboard -->
+                        <StackPanel Tag="keys">
+                            <TextBlock Text="Keyboard" Theme="{StaticResource PageTitle}"/>
+                            <CheckBox x:Name="GlobalKeysCheck" Content="Use media keys and global shortcuts, also when the player is not in front" Margin="0,16,0,0" Click="GlobalKeys_Click"/>
+                            <TextBlock x:Name="GlobalKeysStatus" Theme="{StaticResource Help}"
+                                       Text="Media keys: play/pause, next, previous, stop. Global: Ctrl+Alt+Shift+Space play/pause, Left previous, Right next, Up/Down volume. In the player: Ctrl+Space play/pause, Ctrl+Left/Right previous/next, Ctrl+Up/Down volume, Ctrl+, Settings, F1-F12 cart pads."/>
+                        </StackPanel>
+
+                        <!-- start-up & sleep -->
+                        <StackPanel Tag="startup">
+                            <TextBlock Text="Start-up &amp; sleep" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Text="STARTING UP (UNATTENDED STATION)" Theme="{StaticResource SectionTitle}" Margin="0,18,0,0"/>
+                            <CheckBox x:Name="StartWithWindowsCheck" Content="Start the player when Windows starts" Margin="0,8,0,0" Click="StartWithWindows_Click"/>
+                            <CheckBox x:Name="StartAutoCheck" Content="Switch AUTO on when the player starts" Margin="0,6,0,0" Click="Options_Click"
+                                      ToolTip.Tip="After a power cut the station picks up the day log at the current time"/>
+                            <CheckBox x:Name="StartPlayCheck" Content="Start playing the playlist when the player starts" Margin="0,6,0,0" Click="Options_Click"/>
+                            <TextBlock Text="SLEEP TIMER" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}" Text="Fades out and stops the player, and switches AUTO off, after the chosen time. Also in the row under the player."/>
+                            <ComboBox x:Name="SleepCombo" DisplayMemberBinding="{Binding Text}" Margin="0,6,0,0" SelectionChanged="Sleep_Changed"/>
+                            <TextBlock x:Name="SleepText" Theme="{StaticResource Help}"/>
+                        </StackPanel>
+
+                        <!-- backup -->
+                        <StackPanel Tag="backup">
+                            <TextBlock Text="Backup" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="One file with your settings, library, clocks, week, cart wall, timed events and day logs. Restoring takes effect the next time the player starts. Your music files are not included."/>
+                            <WrapPanel Margin="0,14,0,0">
+                                <Button Content="Back up now…" Theme="{StaticResource PrimaryButton}" Click="BackupNow_Click" Padding="12,5" Margin="0,0,6,0"/>
+                                <Button Content="Restore…" Theme="{StaticResource SmallButton}" Click="Restore_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <!-- exit protection -->
+                        <StackPanel Tag="exit">
+                            <TextBlock Text="Exit protection" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock x:Name="ExitLockStatus" Theme="{StaticResource Help}" Margin="0,6,0,0"/>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button x:Name="ExitSetButton" Content="Set exit code…" Theme="{StaticResource PrimaryButton}" Click="ExitSet_Click" Padding="12,5" Margin="0,0,6,0"/>
+                                <Button x:Name="ExitOffButton" Content="Turn off…" Theme="{StaticResource SmallButton}" Click="ExitOff_Click"/>
+                            </WrapPanel>
+                            <CheckBox x:Name="ExitBlockShutdownCheck" Margin="0,10,0,0" Click="Options_Click"
+                                      Content="Also refuse Windows shutdown / log off while the lock is on"/>
+                        </StackPanel>
+
+                        <!-- layout (the box and tab choices are filled in by code) -->
+                        <StackPanel Tag="layout">
+                            <TextBlock Text="Layout" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Where the three boxes sit, which tabs each box shows and in what order. The ⋯ button on each box changes the same things, and you can drag a box by its handle, drag a tab sideways to change the order (or into the other box), right-click a tab to move it left or right, and drag the gaps between the boxes."/>
+                            <StackPanel x:Name="LayoutSettingsPanel" Margin="0,8,0,0"/>
+                            <TextBlock Text="LEVEL METERS AND VOLUME" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Beside the playlist they stand tall in a strip of their own, on its right; in the player bar they sit with the other player controls, as before."/>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130"/>
+                                    <ColumnDefinition Width="220"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Level meters" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="MetersPlaceCombo" Grid.Column="1" SelectionChanged="LevelPlace_Changed"/>
+                                <TextBlock Grid.Row="1" Text="Volume" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                                <ComboBox x:Name="VolumePlaceCombo" Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" SelectionChanged="LevelPlace_Changed"/>
+                            </Grid>
+                            <TextBlock Text="SHOW / HIDE" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}" Text="Which buttons, parts and list columns are shown is on its own page."/>
+                            <Button Content="Show / hide…" Theme="{StaticResource SmallButton}" Click="ShowHide_Click" Margin="0,8,0,0" HorizontalAlignment="Left"/>
+                        </StackPanel>
+
+                        <!-- show / hide (the list is filled in by code) -->
+                        <StackPanel Tag="showhide">
+                            <TextBlock Text="Show / hide" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Untick what you do not need on screen: it goes at once, and comes back when you tick it again. You can also right-click a button and choose Hide, and right-click the header of any list to choose its columns. Ctrl+Shift+H opens this page from anywhere. The Settings button always stays."/>
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button Content="Show everything" Theme="{StaticResource SmallButton}" Click="ShowAll_Click"/>
+                                <Button Content="Simple view" Theme="{StaticResource SmallButton}" Click="SimpleView_Click"
+                                        ToolTip.Tip="Only the playlist, the player buttons and the levels"/>
+                            </WrapPanel>
+                            <StackPanel x:Name="ShowHidePanel" Margin="0,4,0,0"/>
+                        </StackPanel>
+
+                        <!-- about: the app's logo, name and version -->
+                        <StackPanel Tag="about">
+                            <TextBlock Text="About" Theme="{StaticResource PageTitle}"/>
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Image Source="/Assets/logo-256.png" Width="128" Height="128" VerticalAlignment="Top"/>
+                                <StackPanel Grid.Column="1" Margin="20,8,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Radio Station Console" FontSize="22" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="AboutStation" Margin="0,2,0,0" Foreground="{DynamicResource MutedBrush}"/>
+                                    <TextBlock x:Name="AboutVersion" Margin="0,10,0,0"/>
+                                    <TextBlock Theme="{StaticResource Help}" Margin="0,6,0,0"
+                                               Text="Radio station automation: the on-air playlist, jingles, the library, clock scheduler and auto program, YouTube, broadcast logs and a phone remote."/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="Your data" Theme="{StaticResource SectionTitle}" Margin="0,22,0,6"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Settings, the library, playlists, logs and backups are kept in this folder. Updating or removing the program never touches it."/>
+                            <TextBlock x:Name="AboutDataDir" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button Content="Open the data folder" Theme="{StaticResource SmallButton}" Click="AboutDataDir_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+        </Grid>
+    </Grid>
+</Window>

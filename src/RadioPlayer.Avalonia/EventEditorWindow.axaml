@@ -1,0 +1,76 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RadioPlayer.EventEditorWindow" Theme="{StaticResource AppWindow}"
+        Icon="/Assets/logo-256.png"
+        Title="Scheduled event" Width="520" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <StackPanel Margin="22">
+        <TextBlock Text="Name" Foreground="{DynamicResource MutedBrush}"/>
+        <TextBox x:Name="NameBox" Margin="0,4,0,14"/>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="1.6*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="Time (HH:mm:ss)" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBox x:Name="TimeBox" Margin="0,4,0,0"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="Until (optional)" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBox x:Name="UntilBox" Margin="0,4,0,0"
+                         ToolTip.Tip="Optional (HH:mm): the scheduled song stops at this time and the playlist goes on — needed for a YouTube live (a live stream never ends by itself)"/>
+            </StackPanel>
+            <StackPanel Grid.Column="4">
+                <TextBlock Text="Action" Foreground="{DynamicResource MutedBrush}"/>
+                <!-- (WPF: DisplayMemberPath="Text" SelectedValuePath="Value"; the code picks the item by its Value) -->
+                <ComboBox x:Name="ActionCombo" Margin="0,4,0,0" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Text}"/>
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Text="Repeat on" Foreground="{DynamicResource MutedBrush}" Margin="0,14,0,4"/>
+        <WrapPanel x:Name="DaysPanel">
+            <CheckBox Content="Mon" Tag="Monday" Margin="0,0,14,0"/>
+            <CheckBox Content="Tue" Tag="Tuesday" Margin="0,0,14,0"/>
+            <CheckBox Content="Wed" Tag="Wednesday" Margin="0,0,14,0"/>
+            <CheckBox Content="Thu" Tag="Thursday" Margin="0,0,14,0"/>
+            <CheckBox Content="Fri" Tag="Friday" Margin="0,0,14,0"/>
+            <CheckBox Content="Sat" Tag="Saturday" Margin="0,0,14,0"/>
+            <CheckBox Content="Sun" Tag="Sunday"/>
+        </WrapPanel>
+
+        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+            <CheckBox x:Name="OneOffCheck" Content="One-off on date (yyyy-MM-dd):" VerticalAlignment="Center" Click="OneOff_Click"/>
+            <TextBox x:Name="DateBox" Width="120" Margin="10,0,0,0" IsEnabled="False"/>
+        </StackPanel>
+
+        <TextBlock x:Name="PathLabel" Text="File, folder or playlist — or paste a YouTube link (a video, or a channel’s live page …/live)" Foreground="{DynamicResource MutedBrush}"
+                   Margin="0,14,0,0" TextWrapping="Wrap"/>
+        <Grid Margin="0,4,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="PathBox"/>
+            <Button Grid.Column="1" Content="File…" Margin="6,0,0,0" Click="BrowseFile_Click"/>
+            <Button Grid.Column="2" Content="Folder…" Margin="6,0,0,0" Click="BrowseFolder_Click"/>
+            <Button x:Name="LiveButton" Grid.Column="3" Content="Live channel…" Margin="6,0,0,0" Click="LiveChannel_Click"
+                    ToolTip.Tip="A YouTube live channel from Settings › YouTube: what it streams live at the scheduled time"/>
+        </Grid>
+        <TextBlock x:Name="PathNote" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"
+                   Text="A YouTube video is downloaded when its time comes (ahead of time when the player is running) and plays like any song; it needs the internet. A YouTube live plays what the channel streams live then: give it an “until” time — until then it reconnects by itself if it drops."/>
+
+        <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerBrush}" Margin="0,12,0,0" TextWrapping="Wrap"/>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Content="Cancel" IsCancel="True" Margin="0,0,8,0" MinWidth="84" Click="Cancel_Click"/>
+            <Button Content="Save" IsDefault="True" Theme="{StaticResource PrimaryButton}" MinWidth="84" Click="Save_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

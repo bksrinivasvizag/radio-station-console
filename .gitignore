@@ -1,0 +1,26 @@
+# build output
+bin/
+obj/
+out/
+publish/
+artifacts/
+*.dmg
+*.zip
+
+# IDE and OS files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.swp
+.DS_Store
+Thumbs.db
+
+# never commit settings, data or keys
+*.pfx
+*.p12
+*.key
+*.pem
+.env
+appsettings.*.local.json

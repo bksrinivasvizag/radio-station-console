@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Windows sound output and decoding for RadioPlayer.Core: WASAPI (WaveOut as a fallback) and the Media Foundation decoders of NAudio.
+    Core itself has no Windows code; the WPF app (and the Avalonia app when it runs on Windows) registers this backend at start-up:
+        AudioBackend.Current = new WindowsAudioBackend();
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>RadioPlayer.WindowsAudio</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RadioPlayer.Core\RadioPlayer.Core.csproj" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+
+</Project>

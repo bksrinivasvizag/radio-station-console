@@ -1,0 +1,31 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>RadioPlayer.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Kestrel, for the phone / LAN remote (Remote\). Not HttpListener: that needs URL ACLs on Windows for LAN access. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <!-- NAudio.Core is plain .NET (mixing, resampling, WAV / AIFF); the Windows-only parts of NAudio (WASAPI, WaveOut, Media Foundation)
+         live in RadioPlayer.WindowsAudio. NLayer is the managed MP3 decoder, NAudio.Vorbis / NVorbis the managed OGG decoder. -->
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+    <PackageReference Include="NAudio.Vorbis" Version="1.5.0" />
+    <PackageReference Include="NLayer.NAudioSupport" Version="1.4.0" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="TagLibSharp" Version="2.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The phone page: served by RemoteServer straight from the assembly (no files to install). -->
+    <EmbeddedResource Include="Remote\Web\*.*" LogicalName="remote/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

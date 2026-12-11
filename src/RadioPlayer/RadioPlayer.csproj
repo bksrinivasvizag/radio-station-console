@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\RadioPlayer.Core\RadioPlayer.Core.csproj" />
+    <ProjectReference Include="..\RadioPlayer.WindowsAudio\RadioPlayer.WindowsAudio.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <Product>Radio Station Console</Product>
+    <AssemblyTitle>Radio Station Console</AssemblyTitle>
+    <Description>Radio station automation: library, clock scheduler, live assist, YouTube and remote control</Description>
+    <!-- the app's logo: the program, its windows, the taskbar and the shortcuts (made from assets\logo-source.webp) -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\logo-256.png" />
+  </ItemGroup>
+
+</Project>

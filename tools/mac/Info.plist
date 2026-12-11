@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Radio Station Console</string>
+    <key>CFBundleDisplayName</key>
+    <string>Radio Station Console</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.bksrinivasvizag.radiostationconsole</string>
+    <key>CFBundleExecutable</key>
+    <string>RadioStationConsole</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleVersion</key>
+    <string>__VERSION__</string>
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.music</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <!-- the Recorder records from a microphone or sound card input: macOS asks the user once, with this text -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Radio Station Console records from the microphone or sound card input you choose in the Recorder.</string>
+</dict>
+</plist>

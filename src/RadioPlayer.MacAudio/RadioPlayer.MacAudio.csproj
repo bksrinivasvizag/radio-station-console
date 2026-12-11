@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    macOS sound output and decoding for RadioPlayer.Core, straight on the system frameworks (no third-party native libraries):
+      CoreAudio / AudioToolbox AudioQueue  - one output per sound card, chosen by the card's UID
+      AudioToolbox ExtAudioFile            - MP3, AAC / M4A, ALAC, FLAC, WAV, AIFF, CAF
+      NVorbis / NLayer (via Core)          - OGG, and MP3 / WAV / AIFF as a fallback
+    Plain net8.0 so it compiles anywhere; it only works (and only loads the system libraries) on macOS.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>RadioPlayer.MacAudio</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RadioPlayer.Core\RadioPlayer.Core.csproj" />
+  </ItemGroup>
+
+</Project>
