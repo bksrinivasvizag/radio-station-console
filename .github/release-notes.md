@@ -1,7 +1,16 @@
 ## Downloads
 
-- **Windows (64-bit):** `RadioStationConsole-…-windows-x64.zip` — unzip it anywhere (for example `%LOCALAPPDATA%\Programs\Radio Station Console`) and run `RadioPlayer.exe`. Nothing else needs installing.
+- **Windows (64-bit), installer:** `RadioStationConsole-…-windows-x64-setup.exe` — run it and follow the steps. It installs for your
+  Windows user only (no administrator rights needed) into `%LOCALAPPDATA%\Programs\Radio Station Console`, adds a Start menu shortcut
+  (and a desktop shortcut if you tick it), and puts **Radio Station Console** in **Settings › Apps**, where Uninstall removes it.
+  To update, run the new Setup over the old one. Close the player first: Setup will not replace a player that is running.
+- **Windows (64-bit), no install:** `RadioStationConsole-…-windows-x64.zip` — unzip it anywhere and run `RadioPlayer.exe`.
 - **Mac (Apple Silicon: M1 and newer):** `RadioStationConsole-…-mac-arm64.dmg` — open it and drag **Radio Station Console** onto **Applications**.
+
+### Running Setup the first time on Windows
+
+Setup is not signed with a code-signing certificate, so Windows may show **“Windows protected your PC”**. Press **More info**, then
+**Run anyway**. (If the browser marks the download as unusual, choose **Keep**.)
 
 ### Opening the Mac app the first time
 

@@ -45,11 +45,42 @@ jobs:
         shell: pwsh
         run: |
           $name = "RadioStationConsole-${{ needs.version.outputs.number }}-windows-x64.zip"
-          Compress-Archive -Path out/win/* -DestinationPath $name
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path out/win/* -DestinationPath "dist/$name"
+      - name: Setup.exe (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup was not found and could not be installed" }
+          & $iscc /Q "/DAppVersion=${{ needs.version.outputs.number }}" "/DSourceDir=$PWD\out\win" "/DOutputDir=$PWD\dist" tools\windows\RadioStationConsole.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
+      - name: Check Setup.exe (install, then uninstall, on this build machine)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\RadioStationConsole-*-windows-x64-setup.exe | Select-Object -First 1
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Radio Station Console'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{434E9805-CC9D-49FA-916F-F4DDAA8FEE78}_is1'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Radio Station Console.lnk'
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup exit code $($p.ExitCode)" }
+          foreach ($must in @((Join-Path $dir 'RadioPlayer.exe'), (Join-Path $dir 'unins000.exe'), $lnk, $key)) {
+            if (-not (Test-Path $must)) { throw "after Setup, missing: $must" }
+          }
+          "Installed: $((Get-ItemProperty $key).DisplayName) $((Get-ItemProperty $key).DisplayVersion)"
+          Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          # the uninstaller hands over to a copy of itself: wait until the program is gone
+          for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $dir 'RadioPlayer.exe')); $i++) { Start-Sleep 1 }
+          foreach ($gone in @((Join-Path $dir 'RadioPlayer.exe'), $lnk, $key)) {
+            if (Test-Path $gone) { throw "after Uninstall, still there: $gone" }
+          }
+          "Install and uninstall: OK"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: RadioStationConsole-*-windows-x64.zip
+          path: |
+            dist/RadioStationConsole-*-windows-x64.zip
+            dist/RadioStationConsole-*-windows-x64-setup.exe
 
   mac:
     needs: version

@@ -8,7 +8,10 @@ Built with .NET 8: WPF and NAudio on Windows, Avalonia and CoreAudio on a Mac. A
 
 Ready-made copies are on the [Releases](../../releases) page:
 
-- **Windows (64-bit):** `RadioStationConsole-<version>-windows-x64.zip`. Unzip it anywhere and run `RadioPlayer.exe`; nothing else needs installing.
+- **Windows (64-bit):** `RadioStationConsole-<version>-windows-x64-setup.exe`. Run it: it installs for your Windows user (no administrator
+  rights), adds Start menu and desktop shortcuts and an Uninstall entry in Settings › Apps. Setup is not code-signed, so Windows may say
+  “Windows protected your PC”: press **More info › Run anyway**. Without installing: `RadioStationConsole-<version>-windows-x64.zip`,
+  unzip it anywhere and run `RadioPlayer.exe`.
 - **Mac (Apple Silicon, M1 and newer):** `RadioStationConsole-<version>-mac-arm64.dmg`. Open it and drag **Radio Station Console** onto **Applications**.
   The Mac app is not signed with an Apple Developer ID, so macOS stops it the first time: open it once, then go to
   **System Settings › Privacy & Security**, press **Open Anyway** and confirm. After that it opens normally.
@@ -99,8 +102,9 @@ src/RadioPlayer.WindowsAudio  Windows sound output and recording (NAudio / WASAP
 src/RadioPlayer.Avalonia      Mac user interface (Avalonia): the same windows, options and wording as the WPF one
 src/RadioPlayer.MacAudio      Mac sound output and recording (CoreAudio / AudioToolbox)
 tools/Update-Install.ps1      build and copy over the installed copy (Windows)
+tools/windows/                the Windows Setup.exe (Inno Setup script)
 tools/mac/                    turn the published Mac app into a .app bundle and a .dmg
-.github/workflows/release.yml builds both downloads and publishes a release when a v* tag is pushed
+.github/workflows/release.yml builds the Windows Setup.exe and zip and the Mac dmg, and publishes a release when a v* tag is pushed
 assets/                the logo: the icon and large PNGs (tools/LogoMaker draws them)
 tests/                 xUnit tests; the engine is tested by pulling audio without a sound card
 ```
