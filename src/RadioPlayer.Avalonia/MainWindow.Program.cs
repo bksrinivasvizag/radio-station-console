@@ -36,6 +36,7 @@ public partial class MainWindow
         _autoTimer.Start();
 
         _exitLock = new ExitLock(_settings);
+        _opLock = new OperatorLock(_settings);         // (the layout asks it, so before InitLayout; wired in InitOperatorLock)
         // MAC: Windows' "session ending" (shutdown / log off) is the lifetime's ShutdownRequested. On a Mac that is also Cmd+Q and
         // the Dock's Quit, which App.OnShutdownRequested already sends through this window's Close (where the exit lock asks for the
         // code), so it is only taken here on Windows, as in WPF.
@@ -511,6 +512,7 @@ public partial class MainWindow
     private void AutoProgram_Click(object? sender, RoutedEventArgs e)
     {
         if (_autoWindow is { IsVisible: true }) { _autoWindow.Activate(); return; }
+        if (!OpOk(OperatorArea.AutoProgram, "Auto program is locked. Type the PIN to open it.")) return;     // (the operator lock)
         _autoWindow = new AutoProgramWindow(this, _library, _program, _dayLogs, _auto, _playlist);
         _vis.AddGrid(_autoWindow.DayLogGrid, "autolog", "Columns — Auto program day log");
         var keys = AutoProgramWindow.ShowHideOptions.ToDictionary(o => o, o => _vis.AddExtra("Auto program", o));
@@ -619,6 +621,7 @@ public partial class MainWindow
         if (name == _settings.StationName) return;
         _settings.StationName = name;
         _settings.Save();
+        RefreshStationBrand();
         Title = _engine.Current != null && _playlist.CurrentItem != null
             ? $"{_playlist.CurrentItem.Info.DisplayName} — {_settings.DisplayName}"
             : _settings.DisplayName;

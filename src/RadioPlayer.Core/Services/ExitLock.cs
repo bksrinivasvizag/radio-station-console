@@ -10,25 +10,33 @@ public readonly record struct ExitAttempt(bool Ok, TimeSpan Wait, int TriesLeft)
 }
 
 /// <summary>
-/// The "exit code": while it is switched on the player may only be closed after the right code is typed.
-/// The code is stored as a salted PBKDF2 hash in the settings, never as text. Wrong guesses are slowed down:
-/// after <see cref="FreeTries"/> in a row the next try has to wait, and the wait grows with every further miss.
-/// This class only checks codes; the window decides what to do with the answer (see MainWindow.OnClosing).
+/// A code (or PIN) kept as a salted PBKDF2 hash, never as text, with wrong guesses slowed down: after
+/// <see cref="FreeTries"/> misses in a row the next try has to wait, and the wait grows with every further round of misses.
+/// Where the hash is kept is up to the caller (a property of the settings). This class only checks codes.
+/// Used by the exit lock (<see cref="ExitLock"/>) and the operator lock (<see cref="OperatorLock"/>).
 /// </summary>
-public sealed class ExitLock
+public class CodeLock
 {
     public const int MinLength = 4;
-    public const int FreeTries = 3;
     private const int Iterations = 100_000;
     private const int HashBytes = 32;
 
-    private readonly AppSettings _settings;
+    private readonly Func<string?> _get;
+    private readonly Action<string?> _set;
     private int _misses;
     private DateTime _blockedUntil = DateTime.MinValue;
 
-    public ExitLock(AppSettings settings) => _settings = settings;
+    public CodeLock(Func<string?> get, Action<string?> set, int freeTries = 3)
+    {
+        _get = get;
+        _set = set;
+        FreeTries = Math.Max(1, freeTries);
+    }
 
-    public bool IsEnabled => !string.IsNullOrEmpty(_settings.ExitCodeHash);
+    /// <summary>Wrong tries in a row before a waiting time.</summary>
+    public int FreeTries { get; }
+
+    public bool IsEnabled => !string.IsNullOrEmpty(_get());
 
     /// <summary>Switch the lock on (or change the code). The caller must already have checked the old code.</summary>
     public void SetCode(string code)
@@ -37,7 +45,7 @@ public sealed class ExitLock
             throw new ArgumentException($"The code needs at least {MinLength} characters.", nameof(code));
         var salt = RandomNumberGenerator.GetBytes(16);
         var hash = Derive(code, salt, Iterations);
-        _settings.ExitCodeHash = $"v1:{Iterations}:{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}";
+        _set($"v1:{Iterations}:{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}");
         _misses = 0;
         _blockedUntil = DateTime.MinValue;
     }
@@ -45,7 +53,7 @@ public sealed class ExitLock
     /// <summary>Switch the lock off. The caller must already have checked the code.</summary>
     public void Clear()
     {
-        _settings.ExitCodeHash = null;
+        _set(null);
         _misses = 0;
         _blockedUntil = DateTime.MinValue;
     }
@@ -66,7 +74,7 @@ public sealed class ExitLock
         _misses++;
         if (_misses % FreeTries == 0)
         {
-            // 30 s after the 3rd miss, 60 s after the 6th, ... never more than 5 minutes
+            // (3 free tries:) 30 s after the 3rd miss, 60 s after the 6th, ... never more than 5 minutes
             var wait = TimeSpan.FromSeconds(Math.Min(300, 30 * (_misses / FreeTries)));
             _blockedUntil = t + wait;
             return new ExitAttempt(false, wait, 0);
@@ -76,7 +84,7 @@ public sealed class ExitLock
 
     private bool Matches(string code)
     {
-        var parts = _settings.ExitCodeHash!.Split(':');
+        var parts = (_get() ?? "").Split(':');
         if (parts.Length != 4 || parts[0] != "v1" || !int.TryParse(parts[1], out var iterations)) return false;
         try
         {
@@ -90,4 +98,13 @@ public sealed class ExitLock
 
     private static byte[] Derive(string code, byte[] salt, int iterations)
         => Rfc2898DeriveBytes.Pbkdf2(code, salt, iterations, HashAlgorithmName.SHA256, HashBytes);
+}
+
+/// <summary>
+/// The "exit code": while it is switched on the player may only be closed after the right code is typed.
+/// This class only checks codes; the window decides what to do with the answer (see MainWindow.OnClosing).
+/// </summary>
+public sealed class ExitLock : CodeLock
+{
+    public ExitLock(AppSettings settings) : base(() => settings.ExitCodeHash, v => settings.ExitCodeHash = v, freeTries: 3) { }
 }

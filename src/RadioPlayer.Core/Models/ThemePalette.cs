@@ -12,6 +12,9 @@ public sealed record ThemePalette(
 {
     public static IReadOnlyList<ThemePalette> All { get; } = new[]
     {
+        // the console look: near-black page, slate panels with thin borders, bright green for "go", blue and amber beside it
+        new ThemePalette("console", "Console (dark, bright green)", true,
+            "#101318", "#1B2028", "#252C36", "#2F3743", "#303947", "#E9EDF3", "#9AA7B8", "#5BEB7C", "#68B7FF", "#F2696E", "#EFBC6A", "#284939", "#2E465E"),
         new ThemePalette("radio", "Radio (dark green)", true,
             "#14171C", "#1B1F26", "#232A35", "#2C3544", "#323B4A", "#E6E9EF", "#8A93A5", "#2FB67C", "#4C8DFF", "#E5484D", "#F5A524", "#1F4A3A", "#2B4C7E"),
         new ThemePalette("midnight", "Midnight (violet)", true,

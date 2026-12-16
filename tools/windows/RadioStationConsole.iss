@@ -70,6 +70,8 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; the player's own update (Settings › Updates › Install now): it opens again by itself
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait; Check: HasParam('/RESTART')
 
 [Code]
 { True when RadioPlayer.exe runs for any user of this PC (tasklist + find: find exits with 0 when it finds the name). }
@@ -82,8 +84,32 @@ begin
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
 end;
 
+{ True when Setup was started with this switch (the player's own update passes /UPDATE, and /RESTART for Install now). }
+function HasParam(const Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), Name) = 0 then Result := True;
+end;
+
+{ The player's own update starts Setup as it closes: wait up to two minutes for it to be gone. }
+procedure WaitForPlayer();
+var
+  I: Integer;
+begin
+  I := 0;
+  while PlayerRunning() and (I < 240) do
+  begin
+    Sleep(500);
+    I := I + 1;
+  end;
+end;
+
 function InitializeSetup(): Boolean;
 begin
+  if HasParam('/UPDATE') then WaitForPlayer();
   Result := not PlayerRunning();
   if not Result then
     SuppressibleMsgBox('{#AppName} is running. Close it first (it may ask for the exit code), then run Setup again.' + #13#10#13#10 +

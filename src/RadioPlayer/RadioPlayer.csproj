@@ -13,6 +13,8 @@
     <UseWPF>true</UseWPF>
     <Product>Radio Station Console</Product>
     <AssemblyTitle>Radio Station Console</AssemblyTitle>
+    <!-- the version of a build made here (Settings › Updates compares it with GitHub's); a release sets it from its tag -->
+    <Version>1.1.0</Version>
     <Description>Radio station automation: library, clock scheduler, live assist, YouTube and remote control</Description>
     <!-- the app's logo: the program, its windows, the taskbar and the shortcuts (made from assets\logo-source.webp) -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>

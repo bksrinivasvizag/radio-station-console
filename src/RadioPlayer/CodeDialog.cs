@@ -4,7 +4,7 @@ using RadioPlayer.Core.Services;
 
 namespace RadioPlayer;
 
-/// <summary>Asks for the exit code (hidden typing) and runs the check/retry loop around <see cref="ExitLock"/>.</summary>
+/// <summary>Asks for the exit code or the operator lock's PIN (hidden typing) and runs the check/retry loop around them.</summary>
 public static class CodeDialog
 {
     /// <summary>One password box. Returns null when cancelled.</summary>
@@ -68,7 +68,7 @@ public static class CodeDialog
     /// Ask for the code until it is right or the user gives up. Returns true when the code was right
     /// (or no lock is set). <paramref name="onRefused"/> is told about every wrong try, for the log.
     /// </summary>
-    public static bool Verify(Window? owner, ExitLock gate, string title, string message, string okText = "OK", Action<string>? onRefused = null)
+    public static bool Verify(Window? owner, CodeLock gate, string title, string message, string okText = "OK", Action<string>? onRefused = null)
     {
         while (true)
         {
@@ -90,5 +90,52 @@ public static class CodeDialog
                 Ui.Warn(owner, $"That is not the code. {result.TriesLeft} more {(result.TriesLeft == 1 ? "try" : "tries")} before a waiting time.", title);
             }
         }
+    }
+
+    /// <summary>
+    /// The operator lock's PIN box ("Settings is locked. Type the PIN to open it."). A wrong PIN is said in the box itself; after
+    /// five, the box says how long to wait. True when the right PIN was typed (the lock is then open for a while).
+    /// </summary>
+    public static bool Unlock(Window? owner, OperatorLock gate, string message, Action<string>? onRefused = null)
+    {
+        var box = new PasswordBox { Margin = new Thickness(0, 10, 0, 0), MaxLength = OperatorLock.PinMax };
+        var note = Ui.Text("", size: 12);
+        note.Foreground = Ui.Brush("DangerBrush");
+        note.Margin = new Thickness(0, 6, 0, 0);
+        var ok = Ui.Button("Unlock", null, primary: true, minWidth: 90);
+        ok.IsDefault = true;
+        ok.Margin = new Thickness(0);
+        var cancel = Ui.Button("Cancel", null, minWidth: 80);
+        cancel.IsCancel = true;
+
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(Ui.Text(message));
+        panel.Children.Add(box);
+        panel.Children.Add(note);
+        panel.Children.Add(Ui.ButtonBar(cancel, ok));
+
+        var win = Ui.Dialog(owner, "Operator lock", 400, 200, panel, resizable: false);
+        win.SizeToContent = SizeToContent.Height;
+        ok.Click += (_, _) =>
+        {
+            string pin = box.Password.Trim();
+            if (pin.Length == 0) { note.Text = "Type the PIN first."; box.Focus(); return; }
+            var r = gate.TryPin(pin, DateTime.Now);
+            if (r.Ok) { win.DialogResult = true; return; }
+            box.Clear();
+            box.Focus();
+            if (r.LockedOut)
+            {
+                note.Text = $"Too many wrong tries: wait {Math.Ceiling(r.Wait.TotalSeconds):0} s.";
+                onRefused?.Invoke($"Operator lock: wrong PIN, locked for {Math.Ceiling(r.Wait.TotalSeconds):0} s");
+            }
+            else
+            {
+                note.Text = "Wrong PIN.";
+                onRefused?.Invoke("Operator lock: wrong PIN");
+            }
+        };
+        win.Loaded += (_, _) => box.Focus();
+        return win.ShowDialog() == true;
     }
 }

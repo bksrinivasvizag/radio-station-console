@@ -60,6 +60,7 @@ public partial class MainWindow
     {
         if (i.IsPlayed) yield return "played";
         if (i.IsMissing) yield return "missing";
+        if (i.IsScheduled) yield return "scheduled";
         if (i.IsCurrent) yield return "current";
     }
 
@@ -71,7 +72,7 @@ public partial class MainWindow
 
     private void PlaylistRow_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(PlaylistItem.IsPlayed) or nameof(PlaylistItem.IsMissing) or nameof(PlaylistItem.IsCurrent) or null or "")
+        if (e.PropertyName is nameof(PlaylistItem.IsPlayed) or nameof(PlaylistItem.IsMissing) or nameof(PlaylistItem.IsCurrent) or nameof(PlaylistItem.IsScheduled) or null or "")
             QueuePlaylistRowRefresh();
     }
 

@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using RadioPlayer.Controls;
+using RadioPlayer.Core.Services;
 
 namespace RadioPlayer;
 
@@ -145,7 +146,7 @@ public partial class MainWindow
     private void ApplyLayout()
     {
         ApplyColumns();
-        bool locked = _settings.LayoutLocked;
+        bool locked = LayoutFrozen;
         foreach (var grip in new[] { Box1Grip, PlayerGrip, Box2Grip }) grip.Visibility = locked ? Visibility.Collapsed : Visibility.Visible;
         BuildStrip("box1");
         BuildStrip("box2");
@@ -166,9 +167,11 @@ public partial class MainWindow
             column.Width = new GridLength(width, GridUnitType.Star);
             column.MinWidth = id == "player" ? 520 : 230;
         }
-        bool locked = s.LayoutLocked;
+        bool locked = LayoutFrozen;
         Split1.IsEnabled = Split2.IsEnabled = !locked;
-        Split1.ToolTip = Split2.ToolTip = locked ? "The layout is locked (⋯ menu, Unlock)" : "Drag to make the boxes wider or narrower";
+        Split1.ToolTip = Split2.ToolTip = !locked ? "Drag to make the boxes wider or narrower"
+                                        : LayoutFrozenByOperator ? "The layout is locked by the operator lock (the padlock in the top bar)"
+                                        : "The layout is locked (⋯ menu, Unlock)";
         Split1Line.Opacity = Split2Line.Opacity = locked ? 0.3 : 1;
         UpdateStripColumns();
     }
@@ -204,7 +207,7 @@ public partial class MainWindow
                 Content = _pages[id].Name,
                 Style = style,
                 Tag = id == ActiveOf(box) ? "active" : "",
-                ToolTip = _settings.LayoutLocked ? "Right-click: move it left or right" : "Drag sideways to change the order, or into the other box to move it there. Right-click: move it left or right"
+                ToolTip = LayoutFrozen ? "Right-click: move it left or right" : "Drag sideways to change the order, or into the other box to move it there. Right-click: move it left or right"
             };
             var tab = id;
             button.Click += (_, _) => OpenTab(box, tab);
@@ -317,7 +320,7 @@ public partial class MainWindow
     private void LayoutDragMove(FrameworkElement source, MouseEventArgs e)
     {
         if (_pressedTab == null && _pressedBox == null) return;
-        if (e.LeftButton != MouseButtonState.Pressed || _settings.LayoutLocked) { _pressedTab = _pressedBox = null; return; }
+        if (e.LeftButton != MouseButtonState.Pressed || LayoutFrozen) { _pressedTab = _pressedBox = null; return; }
         var d = e.GetPosition(this) - _layoutDragStart;
         if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
 
@@ -405,6 +408,9 @@ public partial class MainWindow
     {
         var button = (Button)sender;
         var box = (string)button.Tag;
+        // the operator lock: the player box's menu shows and hides its parts (Settings › Show / hide); the others move tabs and boxes
+        if (box == "player" ? !OpOk(OperatorArea.Settings, "Show / hide and the layout are locked. Type the PIN to open them.")
+                            : !OpOk(OperatorArea.Layout, "The layout is locked. Type the PIN to open it.")) return;
         var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
 
         if (box == "player")
@@ -508,6 +514,9 @@ public partial class MainWindow
     {
         if (_settingsWindow == null)
         {
+            // the operator lock: the PIN first (while the window is open, the lock stays open)
+            if (!OpOk(OperatorArea.Settings, page == "showhide" ? "Show / hide is locked. Type the PIN to open it."
+                                                                : "Settings is locked. Type the PIN to open it.")) return;
             _settingsWindow = new SettingsWindow(this, SettingsRoot, Parking);
             _settingsWindow.Closing += (_, _) => CommitSettingsPages();
             _settingsWindow.Closed += (_, _) => { _settingsWindow = null; ResetSettingsFind(); };
@@ -543,8 +552,10 @@ public partial class MainWindow
         foreach (var page in SettingsPages.Children.OfType<FrameworkElement>())
             page.Visibility = Equals(page.Tag, tag) ? Visibility.Visible : Visibility.Collapsed;
         if (tag == "about") FillAboutPage();
+        if (tag == "updates") ShowUpdateState();
         if (tag == "categories") FillCategoriesPage();
         if (tag == "recording") RecSetFill();       // (an input plugged in since is listed)
+        if (tag == "scheduler") SchedSettingsUi();
         SettingsScroll.ScrollToTop();
         SettingsFindPageShown(tag);
     }

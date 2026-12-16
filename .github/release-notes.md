@@ -1,9 +1,40 @@
+## What's new in 1.1.0
+
+- **A new Scheduler**, with every option of BK Audio Player's:
+  - A schedule plays songs you choose, songs from a folder in turn (none repeats until the whole folder has played), or stops the music.
+  - Add songs from the library, a playlist, a YouTube video, playlist or live channel, the song playing now, or files. Songs on a
+    network drive or USB stick are copied to this computer, so they play even when that drive is away.
+  - As many start times as you like, each with an optional "until" time: every day, today only, one date, or chosen days of the week.
+  - Play on another sound card with its own volume. Start at its time (fading the music out, optionally a few seconds early), when the
+    playing song ends, or over the music. Afterwards go back to the interrupted song, go to the next song, or stop; or replace the playlist.
+  - A warning when two schedules overlap.
+  - "Coming up — next hour" above the playlist shows what is about to play, in amber. Skip one time, all of today or a single song, and
+    undo it; for a folder, ask for different songs. Scheduled songs show in amber in the playlist and on the Timeline.
+  - Each schedule opens into a plain-words description, with Play now, Edit, Delete and an on/off tick. "Scheduler on" turns them all
+    off at once. A "Playing scheduled … Stop" box shows while a schedule plays.
+  - History: every schedule that played and each song it played, with Find and export for Excel.
+  - Settings › Scheduler: on or off, a summary, the overlap warning, and the folder of copied songs.
+- **Your station's logo and name:** choose a picture in **Settings › Station & look › Station logo**. The logo and the station name show
+  at the top left of the player and at the top of the Log tab. **Log › Save as report…** turns the day's Player log or Songs log into a
+  page with your logo and name, ready to print or save as a PDF.
+- **Updates by themselves:** the player looks for a new version on this page when it starts and every 6 hours, downloads it, and
+  installs it **when you close the player**. It never interrupts the broadcast on its own. **Settings › Updates › Install now** closes the
+  player, installs, and opens it again. Both can be turned off in Settings › Updates. (This works from 1.1.0 on: install 1.1.0 itself
+  by hand.)
+- **Operator lock:** a PIN of 4 to 8 digits for Settings and, as you tick, the Scheduler, Auto program, recording schedules and moving
+  boxes. Everything that plays the station stays free. The padlock in the top bar locks it again at once.
+- **New "Console" theme:** near-black, with bright green for what is on and playing. It is the theme of new installs; pick it in
+  Settings › Station & look › Theme.
+- **On-air box as a player deck:** a big elapsed-time clock, the time remaining in amber, and the waveform with a playhead between
+  the elapsed and total time.
+- The recording sign in the top bar no longer squeezes the AUTO button.
+
 ## Downloads
 
 - **Windows (64-bit), installer:** `RadioStationConsole-…-windows-x64-setup.exe` — run it and follow the steps. It installs for your
   Windows user only (no administrator rights needed) into `%LOCALAPPDATA%\Programs\Radio Station Console`, adds a Start menu shortcut
   (and a desktop shortcut if you tick it), and puts **Radio Station Console** in **Settings › Apps**, where Uninstall removes it.
-  To update, run the new Setup over the old one. Close the player first: Setup will not replace a player that is running.
+  To update by hand, run the new Setup over the old one. Close the player first: Setup will not replace a player that is running.
 - **Windows (64-bit), no install:** `RadioStationConsole-…-windows-x64.zip` — unzip it anywhere and run `RadioPlayer.exe`.
 - **Mac (Apple Silicon: M1 and newer):** `RadioStationConsole-…-mac-arm64.dmg` — open it and drag **Radio Station Console** onto **Applications**.
 

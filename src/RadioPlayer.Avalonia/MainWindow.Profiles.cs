@@ -114,6 +114,7 @@ public partial class MainWindow
     /// </summary>
     private void ShowHideButton_Click(object? sender, RoutedEventArgs e)
     {
+        if (!OpOk(OperatorArea.Settings, "Show / hide is locked. Type the PIN to open it.")) return;     // (the operator lock)
         if (Views.Profiles.Count == 0) { _vis.ShowOptions(); return; }
         var menu = new ContextMenu { Placement = PlacementMode.Bottom };
         menu.Items.Add(MenuTitle("Profiles"));

@@ -393,11 +393,12 @@ public partial class MainWindow
         var stopAt = RecStopTime();
         bool soon = stopAt is { } sa && sa - DateTime.Now <= RecStopSoon;
         RecLeftText.Visibility = soon ? Visibility.Visible : Visibility.Collapsed;
-        if (soon) { RecLeftText.Text = "■ stops in " + RecLeft(stopAt!.Value); RecLeftText.Opacity = DateTime.Now.Millisecond >= 500 ? 0.35 : 1; }
+        // (the badge sits inside the pill, as the Recorder tab's "■ 19:05": a line under the pill squeezed the AUTO button away)
+        if (soon) { RecLeftText.Text = "■ " + RecLeft(stopAt!.Value); RecLeftText.Opacity = DateTime.Now.Millisecond >= 500 ? 0.35 : 1; }
 
         RecMain.ToolTip = on
             ? $"Recording{(paused ? " (paused)" : "")} — {Path.GetFileName(_rec.File)}{(_rec.Part > 1 ? $" (part {_rec.Part})" : "")}"
-              + (stopAt is { } t ? $" — stops by itself at {t:HH:mm}" : "")
+              + (stopAt is { } t ? $" — stops by itself at {t:HH:mm} (in {RecLeft(t)})" : "")
               + (RecIsSilent() ? " — nothing has come in for a while: is the microphone on?" : "")
               + " — click for the Recorder"
             : "Recorder — record from a microphone, a line input or a mixer (or what the player plays)";

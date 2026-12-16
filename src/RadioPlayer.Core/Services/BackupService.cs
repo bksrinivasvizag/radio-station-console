@@ -15,7 +15,7 @@ public static class BackupService
     private const string PendingFolder = "restore-pending";
 
     /// <summary>Files and folders that are part of a backup, relative to the data folder.</summary>
-    private static readonly string[] IncludedFiles = { "settings.json", "library.db", "program.json", "schedule.json", "cartwall.json", "autosave.m3u8", "folder-rounds.json" };
+    private static readonly string[] IncludedFiles = { "settings.json", "library.db", "program.json", "schedule.json", "cartwall.json", "autosave.m3u8", "folder-rounds.json", StationBrand.LogoFileName };
     private const string DayLogFolder = "Schedules";
 
     public sealed record BackupInfo(string AppName, DateTime CreatedAt, int Files);

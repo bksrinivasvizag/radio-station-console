@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RadioPlayer.Controls;
+using RadioPlayer.Core.Services;
 
 namespace RadioPlayer;
 
@@ -162,7 +163,7 @@ public partial class MainWindow
     private void ApplyLayout()
     {
         ApplyColumns();
-        bool locked = _settings.LayoutLocked;
+        bool locked = LayoutFrozen;
         foreach (var grip in new[] { Box1Grip, PlayerGrip, Box2Grip }) grip.IsVisible = !locked;
         BuildStrip("box1");
         BuildStrip("box2");
@@ -183,9 +184,11 @@ public partial class MainWindow
             column.Width = new GridLength(width, GridUnitType.Star);
             column.MinWidth = id == "player" ? 520 : 230;
         }
-        bool locked = s.LayoutLocked;
+        bool locked = LayoutFrozen;
         Split1.IsEnabled = Split2.IsEnabled = !locked;
-        string tip = locked ? "The layout is locked (⋯ menu, Unlock)" : "Drag to make the boxes wider or narrower";
+        string tip = !locked ? "Drag to make the boxes wider or narrower"
+                   : LayoutFrozenByOperator ? "The layout is locked by the operator lock (the padlock in the top bar)"
+                   : "The layout is locked (⋯ menu, Unlock)";
         ToolTip.SetTip(Split1, tip);
         ToolTip.SetTip(Split2, tip);
         Split1Line.Opacity = Split2Line.Opacity = locked ? 0.3 : 1;
@@ -224,7 +227,7 @@ public partial class MainWindow
                 Theme = theme,
                 Tag = id == ActiveOf(box) ? "active" : "",
             };
-            ToolTip.SetTip(button, _settings.LayoutLocked
+            ToolTip.SetTip(button, LayoutFrozen
                 ? "Right-click: move it left or right"
                 : "Drag sideways to change the order, or into the other box to move it there. Right-click: move it left or right");
             var tab = id;
@@ -343,7 +346,7 @@ public partial class MainWindow
     private async void LayoutDragMove(Control source, PointerEventArgs e)
     {
         if (_pressedTab == null && _pressedBox == null) return;
-        if (!e.GetCurrentPoint(source).Properties.IsLeftButtonPressed || _settings.LayoutLocked) { _pressedTab = _pressedBox = null; return; }
+        if (!e.GetCurrentPoint(source).Properties.IsLeftButtonPressed || LayoutFrozen) { _pressedTab = _pressedBox = null; return; }
         var d = e.GetPosition(this) - _layoutDragStart;
         if (Math.Abs(d.X) < LayoutDragDistance && Math.Abs(d.Y) < LayoutDragDistance) return;
 
@@ -432,6 +435,9 @@ public partial class MainWindow
     private void BoxMenu_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string box) return;
+        // the operator lock: the player box's menu shows and hides its parts (Settings › Show / hide); the others move tabs and boxes
+        if (box == "player" ? !OpOk(OperatorArea.Settings, "Show / hide and the layout are locked. Type the PIN to open them.")
+                            : !OpOk(OperatorArea.Layout, "The layout is locked. Type the PIN to open it.")) return;
         var menu = new ContextMenu { Placement = PlacementMode.Bottom };
 
         if (box == "player")
@@ -541,6 +547,9 @@ public partial class MainWindow
     {
         if (_settingsWindow == null)
         {
+            // the operator lock: the PIN first (while the window is open, the lock stays open)
+            if (!OpOk(OperatorArea.Settings, page == "showhide" ? "Show / hide is locked. Type the PIN to open it."
+                                                                : "Settings is locked. Type the PIN to open it.")) return;
             var win = new SettingsWindow(this, SettingsRoot, Parking);
             _settingsWindow = win;
             win.Closing += (_, _) => CommitSettingsPages();
@@ -579,8 +588,10 @@ public partial class MainWindow
         foreach (var page in SettingsPages.Children.OfType<Control>())
             page.IsVisible = Equals(page.Tag, tag);
         if (tag == "about") FillAboutPage();
+        if (tag == "updates") ShowUpdateState();
         if (tag == "categories") FillCategoriesPage();
         if (tag == "recording") RecSetFill();       // (an input plugged in since is listed)
+        if (tag == "scheduler") SchedSettingsUi();
         SettingsScroll.ScrollToHome();
         SettingsFindPageShown(tag);
     }

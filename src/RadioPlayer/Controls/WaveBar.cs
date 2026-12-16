@@ -21,10 +21,21 @@ public sealed class WaveBar : FrameworkElement
         nameof(Fill), typeof(Brush), typeof(WaveBar),
         new FrameworkPropertyMetadata(Brushes.MediumPurple, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty PlayheadProperty = DependencyProperty.Register(
+        nameof(Playhead), typeof(bool), typeof(WaveBar),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty PlayheadBrushProperty = DependencyProperty.Register(
+        nameof(PlayheadBrush), typeof(Brush), typeof(WaveBar),
+        new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.AffectsRender));
+
     /// <summary>How far the song has played, 0..1.</summary>
     public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, Math.Clamp(value, 0, 1)); }
     public float[]? Peaks { get => (float[]?)GetValue(PeaksProperty); set => SetValue(PeaksProperty, value); }
     public Brush Fill { get => (Brush)GetValue(FillProperty); set => SetValue(FillProperty, value); }
+    /// <summary>A thin line where the song is now (the On-air card), in <see cref="PlayheadBrush"/>.</summary>
+    public bool Playhead { get => (bool)GetValue(PlayheadProperty); set => SetValue(PlayheadProperty, value); }
+    public Brush PlayheadBrush { get => (Brush)GetValue(PlayheadBrushProperty); set => SetValue(PlayheadBrushProperty, value); }
 
     /// <summary>How many values <see cref="Peaks"/> should hold (the drawing takes as many bars as fit, about one every 4 px).</summary>
     public const int Bars = 240;
@@ -33,9 +44,19 @@ public sealed class WaveBar : FrameworkElement
     {
         SnapsToDevicePixels = true;
         SetResourceReference(FillProperty, "AccentBrush");      // follows the colour theme
+        SetResourceReference(PlayheadBrushProperty, "TextBrush");
     }
 
-    protected override void OnRender(DrawingContext dc) => Draw(dc, ActualWidth, ActualHeight, Peaks, Value, Fill);
+    protected override void OnRender(DrawingContext dc)
+    {
+        Draw(dc, ActualWidth, ActualHeight, Peaks, Value, Fill);
+        // the line where the song is now (only while a song is loaded: its shape is known, or it has begun)
+        if (Playhead && ActualWidth > 0 && ActualHeight > 0 && (Value > 0 || Peaks != null))
+        {
+            double x = Math.Clamp(Value * ActualWidth, 1, Math.Max(1, ActualWidth - 1));
+            dc.DrawRectangle(PlayheadBrush, null, new Rect(x - 1, 0, 2, ActualHeight));
+        }
+    }
 
     /// <summary>
     /// Draws a song's shape as thin rounded bars, about one every 4 px (each bar the loudest moment of its stretch): the part

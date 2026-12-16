@@ -34,18 +34,20 @@ public partial class MainWindow
         _ytAheadTimer.Start();
     }
 
-    /// <summary>A timed event with a YouTube video in the next 30 minutes: its sound is downloaded now, so it starts on time.</summary>
+    /// <summary>A schedule with a YouTube video in the next 30 minutes: its sound is downloaded now, so it starts on time.</summary>
     private void YtDownloadAhead()
     {
         var now = DateTime.Now;
-        foreach (var ev in _scheduler.Events)
+        foreach (var o in _scheduler.Upcoming(now, now.AddMinutes(30)))
         {
-            if (!ev.Enabled || !YouTubeUrl.TryParse(ev.Path, out var link) || link.VideoId == null) continue;
-            bool today = ev.Date is { } d ? d.Date == now.Date : ev.Days.HasFlag((Core.Models.DayFlags)(1 << (((int)now.DayOfWeek + 6) % 7)));
-            var until = ev.Time - now.TimeOfDay;
-            if (!today || until <= TimeSpan.Zero || until > TimeSpan.FromMinutes(30)) continue;
-            if (!_ytAheadDone.Add($"{link.VideoId}|{now:yyyy-MM-dd}")) continue;
-            _ = YtAheadOneAsync(link.VideoUrl!, ev.Name);
+            if (o.Skipped || o.Event.Source != Core.Models.ScheduleSource.Songs) continue;
+            foreach (var song in o.Event.Songs)
+            {
+                if (!YouTubeUrl.TryParse(song.Path, out var link) || link.VideoId == null) continue;
+                if (_scheduler.IsSongSkipped(o.Event, o.Key, song.Path)) continue;
+                if (!_ytAheadDone.Add($"{link.VideoId}|{o.Key}")) continue;
+                _ = YtAheadOneAsync(link.VideoUrl!, o.Event.Name);
+            }
         }
         if (_ytAheadDone.Count > 200) _ytAheadDone.Clear();
     }

@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using RadioPlayer.Core.Models;
+using RadioPlayer.Core.Services;
 
 namespace RadioPlayer;
 
@@ -142,55 +143,28 @@ public partial class MainWindow
 
     private void UpdateNextEvent(DateTime now)
     {
-        var (ev, at) = FindNextEvent(now, now.AddDays(8));
-        if (ev == null)
+        var next = SchedulesAhead(now, now.AddDays(8)).FirstOrDefault();
+        if (next == null)
         {
-            NextEventText.Text = "No timed events";
-            ToolTip.SetTip(NextEventText, "Add timed events (news, jingles, stop…) in the Scheduler tab");
+            NextEventText.Text = _scheduler.On ? "No schedules ahead" : "Scheduler off";
+            ToolTip.SetTip(NextEventText, _scheduler.On ? "Add schedules (news, jingles, songs from a folder in turn, stop…) in the Scheduler tab"
+                                                        : "The Scheduler is off (Scheduler tab): no schedule plays until it is on again");
             return;
         }
+        var at = next.At;
         var wait = at - now;
         string when = wait.TotalHours >= 24 ? at.ToString("ddd HH:mm")
                     : wait.TotalHours >= 1 ? $"{at:HH:mm} · in {(int)wait.TotalHours} h {wait.Minutes:00} min"
                     : $"{at:HH:mm} · in {wait:mm\\:ss}";
-        NextEventText.Text = "Next event " + when;
-        ToolTip.SetTip(NextEventText, $"{ev.Name}: {ev.ActionText}, {at:dddd HH:mm:ss}");
+        NextEventText.Text = "Next schedule " + when;
+        ToolTip.SetTip(NextEventText, $"{NameOf(next.Event)}: {_scheduler.SongsWords(next.Event)} · {SchedulerService.HowWords(next.Event)} — {at:dddd HH:mm:ss}");
     }
 
-    // =================================================================== timed events ahead
+    // =================================================================== schedules ahead
 
-    private (ScheduledEvent? Event, DateTime At) FindNextEvent(DateTime from, DateTime until)
-    {
-        ScheduledEvent? best = null;
-        var bestAt = DateTime.MaxValue;
-        foreach (var ev in _scheduler.Events)
-        {
-            var at = Occurrences(ev, from, until).FirstOrDefault();
-            if (at != default && at < bestAt) { best = ev; bestAt = at; }
-        }
-        return (best, bestAt);
-    }
-
-    /// <summary>When an enabled event runs between two moments (same rules as <see cref="ScheduledEvent.IsDueOn"/>).</summary>
-    private static IEnumerable<DateTime> Occurrences(ScheduledEvent ev, DateTime from, DateTime until)
-    {
-        if (!ev.Enabled) yield break;
-        for (var day = from.Date; day <= until.Date; day = day.AddDays(1))
-        {
-            var at = day + ev.Time;
-            if (at <= from || at > until) continue;
-            if (ev.Date.HasValue)
-            {
-                if (ev.Date.Value.Date != day) continue;
-            }
-            else
-            {
-                var flag = (DayFlags)(1 << (((int)day.DayOfWeek + 6) % 7));    // Monday = bit 0
-                if (!ev.Days.HasFlag(flag)) continue;
-            }
-            yield return at;
-        }
-    }
+    /// <summary>The times schedules play between two moments (not the skipped ones), in order.</summary>
+    private IEnumerable<ScheduleOccurrence> SchedulesAhead(DateTime from, DateTime until)
+        => _scheduler.Upcoming(from, until).Where(o => !o.Skipped && o.At > from);
 
     /// <summary>
     /// When each coming playlist track plays: the one on air first, then the tracks after it, each starting while the
@@ -247,16 +221,15 @@ public partial class MainWindow
         }
 
         string label = "";
-        foreach (var ev in _scheduler.Events)
-            foreach (var at in Occurrences(ev, now, end))
-            {
-                var mark = new Border { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(Math.Max(0, X(at) - 1), 0, 0, 0), Width = 3 };
-                ToolTip.SetTip(mark, $"{at:HH:mm}  {ev.Name}");
-                mark.SetResourceReference(Border.BackgroundProperty, "DangerBrush");
-                NextHourBar.Children.Add(mark);
-            }
-        var (first, firstAt) = FindNextEvent(now, end);
-        if (first != null) label = $"{first.Name} {firstAt:HH:mm}";
+        var ahead = SchedulesAhead(now, end).ToList();
+        foreach (var o in ahead)
+        {
+            var mark = new Border { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(Math.Max(0, X(o.At) - 1), 0, 0, 0), Width = 3 };
+            ToolTip.SetTip(mark, $"{o.Label}  {NameOf(o.Event)}");
+            mark.SetResourceReference(Border.BackgroundProperty, "WarnBrush");
+            NextHourBar.Children.Add(mark);
+        }
+        if (ahead.FirstOrDefault() is { } first) label = $"{NameOf(first.Event)} {first.Label}";
         NextHourLabel.Text = label;
     }
 
@@ -274,7 +247,7 @@ public partial class MainWindow
         if (!IsShown(TimelinePanel)) return;
         var now = DateTime.Now;
         var until = _timelineHours >= 24 ? now.Date.AddDays(1) : now.AddHours(_timelineHours);
-        IBrush accent = Res("AccentBrush"), danger = Res("DangerBrush"), accent2 = Res("Accent2Brush"), panel2 = Res("Panel2Brush"), none = Brushes.Transparent;
+        IBrush accent = Res("AccentBrush"), warn = Res("WarnBrush"), accent2 = Res("Accent2Brush"), panel2 = Res("Panel2Brush"), none = Brushes.Transparent;
 
         var rows = new List<TimelineRow>();
         foreach (var (start, _, item) in PlannedPlaylist(now, until))
@@ -290,9 +263,12 @@ public partial class MainWindow
                 rows.Add(new TimelineRow(now, "waiting", accent, new CornerRadius(5), item.Title,
                     $"{(string.IsNullOrWhiteSpace(item.Artist) ? "" : item.Artist + " · ")}{FormatTime(item.Duration)}", none));
         }
-        foreach (var ev in _scheduler.Events)
-            foreach (var at in Occurrences(ev, now, until))
-                rows.Add(new TimelineRow(at, at.ToString("HH:mm:ss"), danger, new CornerRadius(2), ev.Name, ev.ActionText, none));
+        foreach (var o in _scheduler.Upcoming(now, until).Where(o => o.At > now))      // the schedules (in amber, as their songs in the playlist)
+        {
+            var ev = o.Event;
+            rows.Add(new TimelineRow(o.At, o.At.ToString("HH:mm:ss"), warn, new CornerRadius(2), NameOf(ev) + (o.Skipped ? " — skipped" : ""),
+                o.Skipped ? "Skipped (Coming up › Skip): nothing plays" : $"{_scheduler.SongsWords(ev)} · {SchedulerService.HowWords(ev)}{(o.End is { } e ? $" · until {e:HH:mm}" : "")}", none));
+        }
         if (_auto.Enabled && _auto.Log is { } log)
         {
             foreach (var hour in log.Entries.Where(x => x.PlannedStart > now && x.PlannedStart <= until).GroupBy(x => x.Hour))

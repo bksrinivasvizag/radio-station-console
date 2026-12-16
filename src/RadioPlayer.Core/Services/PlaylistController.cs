@@ -68,6 +68,65 @@ public sealed class PlaylistController
         _engine.PlaybackIdle += () => _ui.Post(_ => OnIdle(), null);
     }
 
+    /// <summary>
+    /// The Scheduler's say in what follows a scheduled song (set by <see cref="ScheduleRunner"/>): null = the playlist goes on as
+    /// usual; else <see cref="ScheduleFollow.Item"/> (null: the music stops). Asked only for songs a schedule put in.
+    /// </summary>
+    public Func<PlaylistItem, ScheduleFollow?>? ScheduledNext { get; set; }
+
+    /// <summary>A scheduled song left the playlist after it played (or was taken out by the Scheduler).</summary>
+    public event Action<PlaylistItem>? ScheduledSongLeft;
+
+    /// <summary>Reads songs for the Scheduler (a folder: its songs; a playlist file: its songs; a YouTube link stays a link), away from the UI thread.</summary>
+    public static async Task<List<TrackInfo>> ReadTracksAsync(IEnumerable<string> paths)
+    {
+        var list = paths.ToList();
+        return await Task.Run(() => ExpandPaths(list).Select(TrackInfo.Read).ToList());
+    }
+
+    /// <summary>
+    /// Puts songs in at <paramref name="index"/> (the Scheduler: right after the song on air, or before the song waiting in a silence);
+    /// <paramref name="each"/> marks each one before the next song is prepared.
+    /// </summary>
+    public IReadOnlyList<PlaylistItem> InsertTracksAt(int index, IEnumerable<TrackInfo> tracks, string source, Action<PlaylistItem>? each = null)
+    {
+        if (index < 0 || index > Items.Count) index = Items.Count;
+        var added = new List<PlaylistItem>();
+        foreach (var info in tracks)
+        {
+            var item = new PlaylistItem(info) { Source = source };
+            each?.Invoke(item);
+            Items.Insert(index++, item);
+            added.Add(item);
+        }
+        _engine.SetNext(null);
+        if (_engine.Current != null) PrepareNext(_engine.Current);
+        RecalculateTimes();
+        return added;
+    }
+
+    /// <summary>Takes a scheduled song out (the Scheduler: its time ended, or it was stopped).</summary>
+    public void RemoveScheduled(PlaylistItem item)
+    {
+        if (!Items.Remove(item)) return;
+        if (_engine.Next?.Tag == item) _engine.SetNext(null);
+        if (_engine.Current != null) PrepareNext(_engine.Current);
+        RecalculateTimes();
+        ScheduledSongLeft?.Invoke(item);
+    }
+
+    /// <summary>The first song after <paramref name="after"/> that the playlist can go on to, passing over scheduled songs (no side effects).</summary>
+    public PlaylistItem? FollowingAfter(PlaylistItem? after)
+    {
+        int idx = after == null ? -1 : Items.IndexOf(after);
+        for (int i = idx + 1; i < Items.Count; i++)
+            if (Playable(Items[i]) && Items[i].Sched == null) return Items[i];
+        return _settings.RepeatPlaylist ? Items.FirstOrDefault(i => Playable(i) && i.Sched == null) : null;
+    }
+
+    /// <summary>Starts <paramref name="item"/>; the playing song fades out over <paramref name="fadeSeconds"/>.</summary>
+    public void PlayItemWithFade(PlaylistItem item, double fadeSeconds) => PlayItem(item, (double?)Math.Max(0, fadeSeconds));
+
     // ---------------------------------------------------------------- list editing
 
     /// <param name="source">Where the songs were picked from, in words (kept with each song for the logs).</param>
@@ -495,6 +554,8 @@ public sealed class PlaylistController
     private void ApplyCut(TrackVoice voice, PlaylistItem item, bool playing = false)
     {
         double start = item.StartSeconds;
+        if (item.ResumeSeconds > 0 && !playing && (voice.Length <= TimeSpan.Zero || item.ResumeSeconds < voice.Length.TotalSeconds - 2))
+            start = Math.Max(start, item.ResumeSeconds);              // (a song a schedule interrupted: on from where it was)
         if (start < 0 || (voice.Length > TimeSpan.Zero && start >= voice.Length.TotalSeconds - 1)) start = 0;   // (past its end: from its start)
         if (start > 0 && !playing)
         {
@@ -639,8 +700,10 @@ public sealed class PlaylistController
 
     private PlaylistItem? PickNext(PlaylistItem? after, bool manual = false)
     {
+        // a scheduled song: the Scheduler says what follows it (the next scheduled song, back to the interrupted song, or stop)
+        if (after?.Sched != null && ScheduledNext?.Invoke(after) is { } follow) return follow.Item;
         // loop one: the same song again (unless Next was pressed)
-        if (_settings.LoopOne && !manual && after != null && !after.IsMissing && Items.Contains(after)) return after;
+        if (_settings.LoopOne && !manual && after != null && after.Sched == null && !after.IsMissing && Items.Contains(after)) return after;
         // the last song of a folder that plays again after its songs: the folder again
         if (!manual && FolderAgain(after) is { } again) return again;
 
@@ -750,9 +813,12 @@ public sealed class PlaylistController
         item.IsPlayed = true;
         item.StartedAt = DateTime.Now;
         item.PlayAt = null;                   // (a song with a set time that was started by hand: its time is used up)
+        item.ResumeSeconds = 0;
         if (previous != null && previous != item)
         {
             previous.IsCurrent = false;
+            // a scheduled song that played leaves the playlist
+            if (previous.Sched != null && Items.Remove(previous)) ScheduledSongLeft?.Invoke(previous);
             // the music moved on from a folder's songs: they leave the list
             if (previous.FromFolder is { } pf && (item.FromFolder != pf || item.FolderGroup != previous.FolderGroup))
             {
@@ -803,8 +869,9 @@ public sealed class PlaylistController
         // the music stops after a folder's songs: they leave the list
         if (finished.FromFolder is { } ff && (stopHere || next == null)) DropFolderGroup(ff, finished.FolderGroup);
 
-        // remove played: the song leaves the list now that it has played
-        if (_settings.QueueMode && finished != next) Items.Remove(finished);
+        // remove played: the song leaves the list now that it has played (a scheduled song always)
+        if (finished.Sched != null && finished != next) { if (Items.Remove(finished)) ScheduledSongLeft?.Invoke(finished); }
+        else if (_settings.QueueMode && finished != next) Items.Remove(finished);
 
         if (StopAfterCurrent)
         {
@@ -985,3 +1052,6 @@ public sealed class PlaylistController
             .Where(i => i.FromFolder == null)                     // (a folder's songs are not saved: the folder row is)
             .Select(i => i.FolderPath is { } f ? (FolderLine.Make(f, i.FolderOptions), i.Title, TimeSpan.Zero) : (i.Path, i.Info.DisplayName, i.Duration)));
 }
+
+/// <summary>What follows a scheduled song (see <see cref="PlaylistController.ScheduledNext"/>): a song, or null = the music stops.</summary>
+public sealed record ScheduleFollow(PlaylistItem? Item);

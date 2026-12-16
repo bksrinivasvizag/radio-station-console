@@ -89,6 +89,9 @@ public sealed class Icon : Control
         ["clearEnd"] = new[] { "s|M3 6h13M3 11h10M3 16h6", "s|M14.5 14.5l6 6M20.5 14.5l-6 6" },
         ["removePlayed"] = new[] { "s|M3 6h13M3 11h13M3 16h8", "s|M14.5 17.5h6.5" },
         ["check"] = new[] { "s3|M5 12l5 5l9-10" },
+        // the operator lock's padlock in the top bar (BK Audio Player's shapes): closed, and open while the PIN was typed
+        ["lock"] = new[] { "s|rect 5 11 14 10 2", "s|M8 11V7a4 4 0 0 1 8 0v4" },
+        ["unlock"] = new[] { "s|rect 5 11 14 10 2", "s|M8 11V7a4 4 0 0 1 7.6-1.7" },
         ["x"] = new[] { "s|M6 6l12 12M18 6L6 18" },
         // the playlist's right-click menu (BK Audio Player's icons)
         ["playSmall"] = new[] { "f|M8 5v14l11-7z" },

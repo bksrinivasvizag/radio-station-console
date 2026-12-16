@@ -28,7 +28,23 @@
 
         <!-- ===================================================== TOP STRIP: clock, last track, on air, coming up next -->
         <!-- (the cards can be made wider or narrower by dragging the gaps, and the strip taller by dragging under it: MainWindow.TopStrip.cs) -->
-        <Grid x:Name="TopStrip" Grid.Row="0" Margin="12,10,12,0" Height="118">
+        <DockPanel Grid.Row="0" Margin="12,10,12,0" VerticalAlignment="Top">
+        <!-- the station's logo and name (Settings › Station & look) at the left of the strip: shown when there is a logo or a name -->
+        <Border x:Name="StationSlot" DockPanel.Dock="Left" c:Vis.Option="Station|Logo and name (top left)">
+            <Border x:Name="StationCard" Theme="{StaticResource Card}" Margin="0,0,10,0" Padding="10,8" MinWidth="90" MaxWidth="240"
+                    Height="{Binding #TopStrip.Height}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Image x:Name="StationLogoImage" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="StationNameText" Grid.Row="1" FontWeight="Bold" FontSize="13" TextAlignment="Center" HorizontalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                </Grid>
+            </Border>
+        </Border>
+        <Grid x:Name="TopStrip" Height="118">
             <!-- MAC: Avalonia cannot name a ColumnDefinition (x:Name needs a control). WPF's ClockColumn, LastColumn, OnAirColumn,
                  NextColumn and SideColumn are TopStrip.ColumnDefinitions[0], [2], [4], [6] and [8] (MainWindow.TopStrip.cs). -->
             <Grid.ColumnDefinitions>
@@ -81,41 +97,60 @@
                 </Grid>
             </Border>
 
-            <!-- on air: red dot and ON AIR, where the song came from, title and artist, the song's waveform as its progress, times -->
+            <!-- on air, as a player deck: the state (a dot and ON AIR) and where the song came from, the title, the artist with the end
+                 time and file type, the time played big on the right with the time left under it, and the song's waveform in a box between
+                 the time played and the song's length, with a line where the song is now -->
             <Grid x:Name="OnAirCard" Grid.Column="4">
-                <Border CornerRadius="10" Background="{DynamicResource PanelBrush}"/>
-                <Border CornerRadius="10" Background="{DynamicResource AccentBrush}" Opacity="0.08"/>
-                <Border CornerRadius="10" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Opacity="0.55"/>
-                <Grid Margin="12,8,12,7">
+                <Border CornerRadius="10" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"/>
+                <Grid Margin="14,8,14,9">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
                     <DockPanel>
                         <StackPanel x:Name="OnAirBadge" Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" c:Vis.Option="Now playing|On-air badge">
-                            <Ellipse x:Name="OnAirDot" Width="8" Height="8" Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="OnAirText" Text="STOPPED" Margin="6,0,0,0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"
+                            <Ellipse x:Name="OnAirDot" Width="7" Height="7" Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="OnAirText" Text="STOPPED" Margin="6,0,0,0" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
                         <TextBlock x:Name="CartText" DockPanel.Dock="Left" Margin="10,0,0,0" FontSize="11" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" MaxWidth="220"/>
-                        <TextBlock x:Name="AutoText" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextAlignment="Right"
+                        <TextBlock x:Name="AutoText" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}" FontSize="11"
                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis" c:Vis.Option="Now playing|Where the song came from"/>
                     </DockPanel>
-                    <DockPanel Grid.Row="1" Margin="0,3,0,0">
-                        <TextBlock x:Name="TitleText" Text="Nothing playing" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis"
-                                   MaxWidth="460" DockPanel.Dock="Left"/>
-                        <TextBlock x:Name="ArtistText" Text="Add tracks to the playlist and press play" Margin="10,0,0,2" VerticalAlignment="Bottom"
-                                   Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" c:Vis.Option="Now playing|Artist line"/>
+                    <TextBlock x:Name="TitleText" Grid.Row="1" Text="Nothing playing" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                    <TextBlock x:Name="OnAirClock" Grid.Column="1" Grid.RowSpan="2" Text="00:00" FontSize="26" Margin="14,0,0,0"
+                               HorizontalAlignment="Right" VerticalAlignment="Center" c:Vis.Option="Now playing|Time played (big clock)"/>
+                    <DockPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,1,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" c:Vis.Option="Now playing|Time left">
+                            <TextBlock Text="REMAINING" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                            <TextBlock x:Name="OnAirRemaining" Text="−00:00" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="OnAirInfo" DockPanel.Dock="Right" Margin="12,0,0,0" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                                   c:Vis.Option="Now playing|End time and file type"/>
+                        <TextBlock x:Name="ArtistText" Text="Add tracks to the playlist and press play" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" c:Vis.Option="Now playing|Artist line"/>
                     </DockPanel>
-                    <c:WaveBar x:Name="OnAirProgress" Grid.Row="2" Height="24" Margin="0,4" VerticalAlignment="Center" IsHitTestVisible="False"/>
-                    <Grid Grid.Row="3">
-                        <TextBlock x:Name="OnAirElapsed" Text="0:00" Foreground="{DynamicResource MutedBrush}" FontSize="11" HorizontalAlignment="Left"/>
-                        <TextBlock x:Name="OnAirInfo" Foreground="{DynamicResource MutedBrush}" FontSize="11" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                   Margin="50,0"/>
-                        <TextBlock x:Name="OnAirRemaining" Text="-0:00" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                    <Grid Grid.Row="3" Grid.ColumnSpan="2" Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="OnAirElapsed" Text="00:00" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   c:Vis.Option="Now playing|Times beside the waveform"/>
+                        <Border Grid.Column="1" CornerRadius="6" Background="{DynamicResource BgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                Padding="6,4" MinHeight="22">
+                            <c:WaveBar x:Name="OnAirProgress" Playhead="True" Fill="{DynamicResource WarnBrush}" IsHitTestVisible="False"/>
+                        </Border>
+                        <TextBlock x:Name="OnAirLength" Grid.Column="2" Text="00:00" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center"
+                                   Margin="8,0,0,0" c:Vis.Option="Now playing|Times beside the waveform"/>
                     </Grid>
                 </Grid>
             </Grid>
@@ -152,10 +187,6 @@
                 <!-- the Recorder (BK Audio Player's red button beside the clock): "● Record" starts a recording at once; while it records the
                      red time (click: the Recorder window), Pause / Resume, Marker and Stop and save. MainWindow.Recorder.cs -->
                 <Grid x:Name="RecBar" Grid.Row="0" Margin="0,0,0,6" c:Vis.Option="Top bar|Recorder buttons">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -164,6 +195,10 @@
                         <StackPanel Orientation="Horizontal">
                             <c:Icon x:Name="RecDot" Kind="rec" Width="12" Height="12" VerticalAlignment="Center"/>
                             <TextBlock x:Name="RecMainText" Text="Recorder" Margin="6,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <!-- the last minutes before it stops by itself: "■ 19:05", as the Recorder tab's badge (inside the pill, so the AUTO
+                                 button under it keeps its height) -->
+                            <TextBlock x:Name="RecLeftText" Margin="8,0,0,0" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource WarnBrush}" IsVisible="False"/>
                         </StackPanel>
                     </Button>
                     <c:LevelMeter x:Name="RecBarMeter" Height="3" Margin="16,0,16,3" VerticalAlignment="Bottom" IsHitTestVisible="False" IsVisible="False"/>
@@ -173,8 +208,6 @@
                             <c:Icon Kind="marker" Width="15" Height="15"/>
                         </Button>
                     </StackPanel>
-                    <TextBlock x:Name="RecLeftText" Grid.Row="1" Grid.ColumnSpan="2" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"
-                               Margin="0,2,0,0" Foreground="{DynamicResource MuteOnBrush}" IsVisible="False"/>
                 </Grid>
                 <Button x:Name="AutoButton" Grid.Row="1" Content="AUTO" MaxHeight="46" Margin="0,0,0,8" VerticalAlignment="Stretch" FontWeight="Bold" Click="Auto_Click"
                         ToolTip.Tip="Auto mode: the player follows the day log made from your clocks"
@@ -187,6 +220,10 @@
                     <Button Theme="{StaticResource IconButton}" Click="ShowHideButton_Click" Margin="0,0,4,0"
                             ToolTip.Tip="Show or hide buttons and other parts (Ctrl+Shift+H) — and switch between Show / hide profiles" c:Vis.Option="Top bar|Show / hide button">
                         <c:Icon Kind="eye" Width="15" Height="15"/>
+                    </Button>
+                    <Button x:Name="OpLockButton" Theme="{StaticResource IconButton}" Click="OpLockButton_Click" Margin="0,0,4,0" IsVisible="False"
+                            ToolTip.Tip="Operator lock">
+                        <c:Icon x:Name="OpLockIcon" Kind="lock" Width="17" Height="17"/>
                     </Button>
                     <Button x:Name="SettingsButton" Click="Settings_Click" Padding="10,0" Height="32" ToolTip.Tip="Settings (Ctrl+,)"
                             BorderBrush="{DynamicResource AccentBrush}">
@@ -203,6 +240,7 @@
             <Thumb x:Name="StripGrip2" Grid.Column="5" Theme="{StaticResource StripGrip}"/>
             <Thumb x:Name="StripGrip3" Grid.Column="7" Theme="{StaticResource StripGrip}"/>
         </Grid>
+        </DockPanel>
         <Thumb x:Name="StripHeightGrip" Grid.Row="1" Height="10" Margin="12,1,12,0" VerticalAlignment="Top" ZIndex="5"
                Theme="{StaticResource StripHeightGrip}"/>
 
@@ -365,17 +403,37 @@
                             </DockPanel>
                         </Border>
                         <!-- the list (with its hint and selection bar): it moves into a tab when box 1 or box 2 shows the Playlist tab -->
-                        <Grid x:Name="PlaylistArea">
+                        <Grid x:Name="PlaylistArea" RowDefinitions="Auto,*">
+                        <!-- Coming up — next hour (BK Audio Player's): the schedules of the next hour, with Skip — MainWindow.Scheduler.cs -->
+                        <Border c:Vis.Option="Playlist|Coming up — next hour (schedules)">
+                        <Border x:Name="ComingUpBox" IsVisible="False" BorderThickness="1" CornerRadius="6" Margin="4,4,4,4" Padding="8,5,8,6"
+                                BorderBrush="{DynamicResource WarnBrush}" Background="{DynamicResource Panel2Brush}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                    <c:Icon Kind="clock" Width="12" Height="12" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Coming up — next hour" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource WarnBrush}" Margin="6,0,0,0"/>
+                                </StackPanel>
+                                <StackPanel x:Name="ComingUpList"/>
+                            </StackPanel>
+                        </Border>
+                        </Border>
                         <!-- (WPF's PreviewMouseLeftButtonDown / PreviewMouseMove / PreviewMouseLeftButtonUp / PreviewKeyDown are the bubbling
                              PointerPressed / PointerMoved / PointerReleased / KeyDown here, per the GUIDE's event table.
                              The row states (WPF RowStyle DataTriggers on IsPlayed, IsMissing, IsCurrent) are the DataGridRow classes
                              "played", "missing", "current" of App.axaml: GridRowStyler.Attach(PlaylistGrid, ...) sets them from the code.) -->
-                        <DataGrid x:Name="PlaylistGrid" DragDrop.AllowDrop="True" DragDrop.Drop="Playlist_Drop" DragDrop.DragOver="Playlist_DragOver"
+                        <DataGrid x:Name="PlaylistGrid" Grid.Row="1" DragDrop.AllowDrop="True" DragDrop.Drop="Playlist_Drop" DragDrop.DragOver="Playlist_DragOver"
                                   DragDrop.DragLeave="Playlist_DragLeave"
                                   PointerPressed="Playlist_PreviewMouseDown" PointerMoved="Playlist_PreviewMouseMove"
                                   PointerReleased="Playlist_PreviewMouseUp" ContextRequested="Playlist_ContextMenuOpening" SelectionChanged="Playlist_SelectionChanged" BorderThickness="0"
                                   DoubleTapped="Playlist_DoubleClick" KeyDown="Playlist_KeyDown" CanUserSortColumns="False">
                             <DataGrid.Styles>
+                                <!-- a scheduled song (the Scheduler put it in): amber, as in WPF; on air it is the on-air row -->
+                                <Style Selector="DataGridRow.scheduled">
+                                    <Setter Property="Foreground" Value="{DynamicResource WarnBrush}"/>
+                                </Style>
+                                <Style Selector="DataGridRow.scheduled.current">
+                                    <Setter Property="Foreground" Value="White"/>
+                                </Style>
                                 <!-- the status column's icon (WPF: DataTriggers on the item; when several apply the later one wins, as here).
                                      The classes are bound to the item in the cell template below. -->
                                 <Style Selector="Panel.status > c|Icon">
@@ -447,11 +505,11 @@
                                 </DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid>
-                        <TextBlock x:Name="PlaylistHint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        <TextBlock x:Name="PlaylistHint" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource MutedBrush}" TextAlignment="Center" IsHitTestVisible="False"
                                    Text="Drop audio files or folders here,&#x0A;drag songs from the Library tab, or use the buttons above"/>
                         <!-- several songs selected: what can be done with all of them (as BK Audio Player's selection bar) -->
-                        <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,10" c:Vis.Option="Playlist|Selection bar (several songs selected)">
+                        <Border Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,10" c:Vis.Option="Playlist|Selection bar (several songs selected)">
                             <Border x:Name="PlaylistSelBar" IsVisible="False" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderBrush}"
                                     BorderThickness="1" CornerRadius="8" Padding="10,3,4,3" BoxShadow="0 2 14 0 #59000000">
                                 <StackPanel Orientation="Horizontal">
@@ -941,28 +999,115 @@
                     <RowDefinition Height="2*" MinHeight="80"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <TextBlock Text="TIMED EVENTS" Theme="{StaticResource SectionTitle}" Margin="2,0,0,6"/>
-                <DataGrid x:Name="ScheduleGrid" Grid.Row="1" DoubleTapped="Schedule_DoubleClick">
+                <!-- the schedules (BK Audio Player's Scheduler): MainWindow.Scheduler.cs -->
+                <StackPanel>
+                    <DockPanel Margin="2,0,0,6">
+                        <CheckBox x:Name="SchedOnCheck" DockPanel.Dock="Right" Content="Scheduler on" VerticalAlignment="Center" Click="SchedOn_Click"
+                                  ToolTip.Tip="Off: no schedule plays until it is on again (recording schedules are not touched)"
+                                  c:Vis.Option="Scheduler|Scheduler on / off"/>
+                        <TextBlock x:Name="SchedClockText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,0,14,0"
+                                   VerticalAlignment="Center" c:Vis.Option="Scheduler|Clock note"/>
+                        <TextBlock Text="SCHEDULES" Theme="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Border c:Vis.Option="Scheduler|Playing scheduled (with Stop)">
+                    <Border x:Name="SchedNowBox" IsVisible="False" CornerRadius="6" BorderThickness="1" Padding="10,6" Margin="0,0,0,8"
+                            BorderBrush="{DynamicResource WarnBrush}" Background="{DynamicResource Panel2Brush}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Stop" Theme="{StaticResource SmallButton}" Click="SchedStop_Click" VerticalAlignment="Center"
+                                    ToolTip.Tip="The scheduled songs stop now (on the player's sound card, then what the schedule says)"/>
+                            <c:Icon Kind="clock" Width="14" Height="14" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="SchedNowText" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+                    </Border>
+                </StackPanel>
+                <!-- (WPF: a RowStyle with DetailsVisibility bound to IsExpanded and DataTriggers on Enabled / IsDone; here the row's
+                     AreDetailsVisible follows IsExpanded, and the "off" class (GridRowStyler, from the code) greys a row that is off or done) -->
+                <DataGrid x:Name="ScheduleGrid" Grid.Row="1" DoubleTapped="Schedule_DoubleClick" RowDetailsVisibilityMode="Collapsed">
+                    <DataGrid.Styles>
+                        <Style Selector="DataGridRow">
+                            <Setter Property="AreDetailsVisible" Value="{Binding IsExpanded}"/>
+                        </Style>
+                        <Style Selector="DataGridRow.off">
+                            <Setter Property="Opacity" Value="0.55"/>
+                        </Style>
+                    </DataGrid.Styles>
+                    <DataGrid.RowDetailsTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="70,2,12,8">
+                                <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                                <Button Content="Its history…" Theme="{StaticResource SmallButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Click="SchedRowHistory_Click"
+                                        ToolTip.Tip="The schedule log, found for this schedule"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGrid.RowDetailsTemplate>
                     <DataGrid.Columns>
-                        <DataGridTemplateColumn Header="On" Width="40">
+                        <DataGridTemplateColumn Width="30" CanUserResize="False">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}"
-                                              HorizontalAlignment="Center" Click="ScheduleEnabled_Click"/>
+                                    <Button Theme="{StaticResource BkIcon}" Width="24" Height="24" Click="SchedRowExpand_Click" ToolTip.Tip="What it does, in plain words">
+                                        <Panel>
+                                            <TextBlock Text="▸" Foreground="{DynamicResource MutedBrush}" IsVisible="{Binding !IsExpanded}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <TextBlock Text="▾" Foreground="{DynamicResource MutedBrush}" IsVisible="{Binding IsExpanded}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Panel>
+                                    </Button>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTextColumn Header="When" Width="112" Binding="{Binding When}"/>
-                        <DataGridTextColumn Header="Event" Width="1.4*" MinWidth="110" Binding="{Binding Name}"/>
-                        <DataGridTextColumn Header="Action" Width="1*" MinWidth="100" Binding="{Binding ActionText}"/>
-                        <DataGridTextColumn Header="File" Width="1*" MinWidth="90" Binding="{Binding Path, Converter={StaticResource FileName}}"/>
+                        <DataGridTemplateColumn Header="On" Width="40">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding Enabled, Mode=OneWay}" HorizontalAlignment="Center" Click="ScheduleEnabled_Click"
+                                              ToolTip.Tip="This schedule on / off"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Schedule" Width="1.6*" MinWidth="150">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding WhatText}" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="When" Width="1.2*" MinWidth="120" Binding="{Binding WhenText}"/>
+                        <DataGridTextColumn Header="Next" Width="100" Binding="{Binding NextText}"/>
+                        <DataGridTemplateColumn Header="" Width="96" CanUserResize="False">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Theme="{StaticResource BkIcon}" Width="26" Height="26" Click="SchedRowPlay_Click" ToolTip.Tip="Play it now (to try it: a folder's songs are not counted)">
+                                            <c:Icon Kind="play" Width="13" Height="13"/>
+                                        </Button>
+                                        <Button Theme="{StaticResource BkIcon}" Width="26" Height="26" Click="SchedRowEdit_Click" ToolTip.Tip="Edit">
+                                            <c:Icon Kind="edit" Width="13" Height="13"/>
+                                        </Button>
+                                        <Button Theme="{StaticResource BkIcon}" Width="26" Height="26" Click="SchedRowDelete_Click" ToolTip.Tip="Delete">
+                                            <c:Icon Kind="trash" Width="13" Height="13"/>
+                                        </Button>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                     </DataGrid.Columns>
                 </DataGrid>
+                <TextBlock x:Name="ScheduleEmpty" Grid.Row="1" Theme="{StaticResource Help}" Margin="12,36,12,0" VerticalAlignment="Top" IsVisible="False"
+                           Text="No schedules yet. A schedule plays songs at set times — chosen songs, or some songs of a folder in turn — every day, on chosen days or on one date. Press “Add schedule…”."/>
                 <WrapPanel Grid.Row="2" Margin="0,8,0,0">
-                    <Button Content="Add event…" Theme="{StaticResource PrimaryButton}" Click="ScheduleAdd_Click" Margin="0,0,6,6" Padding="12,5"/>
+                    <Button Content="Add schedule…" Theme="{StaticResource PrimaryButton}" Click="ScheduleAdd_Click" Margin="0,0,6,6" Padding="12,5"/>
                     <Button Content="Edit…" Theme="{StaticResource SmallButton}" Click="ScheduleEdit_Click" Margin="0,0,6,6"/>
                     <Button Content="Delete" Theme="{StaticResource SmallButton}" Click="ScheduleDelete_Click" Margin="0,0,6,6"/>
-                    <Button Content="Run now" Theme="{StaticResource SmallButton}" Click="ScheduleRun_Click" Margin="0,0,6,6" ToolTip.Tip="Test the selected event immediately"/>
+                    <Button Content="Play now" Theme="{StaticResource SmallButton}" Click="ScheduleRun_Click" Margin="0,0,6,6"
+                            ToolTip.Tip="Play the selected schedule now, to try it (a folder's songs are not counted)"/>
+                    <Button Theme="{StaticResource SmallButton}" Click="SchedHistory_Click" Margin="0,0,6,6"
+                            ToolTip.Tip="The schedule log: what each schedule played, when, and what was skipped" c:Vis.Option="Scheduler|History button">
+                        <StackPanel Orientation="Horizontal">
+                            <c:Icon Kind="list" Width="13" Height="13" VerticalAlignment="Center"/>
+                            <TextBlock Text="History…" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Button>
                     <!-- recording schedules (BK Audio Player lists them under its schedules): the Recorder starts and stops by itself -->
                     <Button Theme="{StaticResource SmallButton}" Click="RecSchedList_Click" Margin="0,0,6,6"
                             ToolTip.Tip="Record at set times: the Recorder starts by itself, and stops after a number of minutes or at a time"
@@ -1083,6 +1228,10 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <DockPanel Margin="0,0,0,8">
+                    <StackPanel x:Name="LogBrand" Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" c:Vis.Option="Log|Station logo and name">
+                        <Image x:Name="LogBrandLogo" Height="28" MaxWidth="96" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="LogBrandName" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                         <Button x:Name="PlayerLogTab" Content="Player log" Theme="{StaticResource BoxTab}" Padding="10,4" Click="LogKind_Click" Tag="active"
                                 ToolTip.Tip="Everything the player did: songs, jingles, buttons pressed, the system"/>
@@ -1121,6 +1270,9 @@
                     <Button Content="Open log folder" Theme="{StaticResource SmallButton}" Click="OpenLogs_Click"/>
                     <Button Content="Open this log file" Theme="{StaticResource SmallButton}" Click="OpenLogFile_Click" Margin="6,0,0,0"
                             ToolTip.Tip="Opens the file of the log shown here (a .csv file: Excel opens it)"/>
+                    <Button Content="Save as report…" Theme="{StaticResource SmallButton}" Click="LogReport_Click" Margin="6,0,0,0"
+                            ToolTip.Tip="The log shown here as a page with your station's logo and name: it opens in the browser, to print or save as a PDF"
+                            c:Vis.Option="Log|Save as report button"/>
                 </StackPanel>
             </Grid>
 
@@ -1562,11 +1714,12 @@
                     </StackPanel>
                     <ListBox x:Name="SettingsNav" Background="Transparent" BorderThickness="0" Padding="8" SelectionChanged="SettingsNav_Changed"
                              ItemContainerTheme="{StaticResource NavItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBoxItem Tag="station"><StackPanel><TextBlock Text="Station &amp; look" FontWeight="SemiBold"/><TextBlock Text="Name in brackets, colour theme" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="station"><StackPanel><TextBlock Text="Station &amp; look" FontWeight="SemiBold"/><TextBlock Text="Name, logo, colour theme" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="sound"><StackPanel><TextBlock Text="Sound cards" FontWeight="SemiBold"/><TextBlock Text="On-air and pre-listen outputs" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="playback"><StackPanel><TextBlock Text="Playback" FontWeight="SemiBold"/><TextBlock Text="Repeat, queue mode, now-playing file" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="folders"><StackPanel><TextBlock Text="Folders" FontWeight="SemiBold"/><TextBlock Text="Folders in the playlist: how they play" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="jingles"><StackPanel><TextBlock Text="Jingles &amp; carts" FontWeight="SemiBold"/><TextBlock Text="Music level under jingles" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="scheduler"><StackPanel><TextBlock Text="Scheduler" FontWeight="SemiBold"/><TextBlock Text="On / off, overlaps, copies of network songs" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="auto"><StackPanel><TextBlock Text="Auto program" FontWeight="SemiBold"/><TextBlock Text="Clocks, week, day logs" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="library"><StackPanel><TextBlock Text="Library" FontWeight="SemiBold"/><TextBlock Text="Music folders" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="categories"><StackPanel><TextBlock Text="Categories" FontWeight="SemiBold"/><TextBlock Text="Four lists for songs, jingle groups" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
@@ -1576,9 +1729,11 @@
                         <ListBoxItem Tag="keys"><StackPanel><TextBlock Text="Keyboard" FontWeight="SemiBold"/><TextBlock Text="Media keys and shortcuts" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="startup"><StackPanel><TextBlock Text="Start-up &amp; sleep" FontWeight="SemiBold"/><TextBlock Text="Start with Windows, AUTO, sleep timer" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="backup"><StackPanel><TextBlock Text="Backup" FontWeight="SemiBold"/><TextBlock Text="Save and restore everything" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="oplock"><StackPanel><TextBlock Text="Operator lock" FontWeight="SemiBold"/><TextBlock Text="PIN for Settings and the Scheduler" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="exit"><StackPanel><TextBlock Text="Exit protection" FontWeight="SemiBold"/><TextBlock Text="Code needed to close the player" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="layout"><StackPanel><TextBlock Text="Layout" FontWeight="SemiBold"/><TextBlock Text="Boxes, tabs, widths, lock" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="showhide"><StackPanel><TextBlock Text="Show / hide" FontWeight="SemiBold"/><TextBlock Text="Every button, part and list column" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
+                        <ListBoxItem Tag="updates"><StackPanel><TextBlock Text="Updates" FontWeight="SemiBold"/><TextBlock Text="New versions from GitHub" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                         <ListBoxItem Tag="about"><StackPanel><TextBlock Text="About" FontWeight="SemiBold"/><TextBlock Text="Logo, version, data folder" Theme="{StaticResource NavSub}"/></StackPanel></ListBoxItem>
                     </ListBox>
                   </DockPanel>
@@ -1590,10 +1745,28 @@
                         <!-- station & look -->
                         <StackPanel Tag="station">
                             <TextBlock Text="Station &amp; look" Theme="{StaticResource PageTitle}"/>
-                            <TextBlock Theme="{StaticResource Help}" Text="The name of your station and the colours of the player."/>
+                            <TextBlock Theme="{StaticResource Help}" Text="The name and logo of your station, and the colours of the player."/>
                             <TextBlock Text="STATION NAME" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
-                            <TextBlock Theme="{StaticResource Help}" Text="Shown in brackets after the application name: Radio Station Console (your name)."/>
+                            <TextBlock Theme="{StaticResource Help}" Text="Shown in brackets after the application name: Radio Station Console (your name), with the logo at the top left of the player, and in the logs."/>
                             <TextBox x:Name="StationNameBox" Margin="0,6,0,0" MaxLength="60" LostFocus="StationName_LostFocus"/>
+                            <TextBlock Text="STATION LOGO" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="A picture of your station's logo (PNG, JPG, BMP or GIF). It is shown with the station name at the top left of the player and at the top of the Log tab, and printed on log reports. A copy is kept with the player's settings and in backups, so the picture you chose can be moved or deleted."/>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Border Width="76" Height="76" CornerRadius="8" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderBrush}"
+                                        BorderThickness="1">
+                                    <Grid>
+                                        <Image x:Name="StationLogoPreview" Margin="6" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                                        <TextBlock x:Name="StationLogoNone" Text="No logo" Foreground="{DynamicResource MutedBrush}" FontSize="11"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <Button Content="Choose a picture…" Theme="{StaticResource SmallButton}" Click="StationLogoChoose_Click" HorizontalAlignment="Left"/>
+                                    <Button x:Name="StationLogoRemoveButton" Content="Remove the logo" Theme="{StaticResource SmallButton}" Click="StationLogoRemove_Click"
+                                            HorizontalAlignment="Left" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </StackPanel>
                             <TextBlock Text="THEME" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
                             <ComboBox x:Name="ThemeCombo" DisplayMemberBinding="{Binding Name}" Margin="0,6,0,0" SelectionChanged="Theme_Changed"/>
                         </StackPanel>
@@ -1721,6 +1894,28 @@
                         </StackPanel>
 
                         <!-- auto program -->
+                        <!-- scheduler (as BK Audio Player's Settings › Scheduler) — MainWindow.Scheduler.cs -->
+                        <StackPanel Tag="scheduler">
+                            <TextBlock Text="Scheduler" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Schedules play songs at set times: songs you choose, or some songs of a folder in turn; on the player's sound card (the music fades out) or on another card alongside the music. They are made in the Scheduler tab."/>
+                            <CheckBox x:Name="SetSchedOn" Content="Scheduler on" Margin="0,14,0,0" Click="SetSchedOn_Click"
+                                      ToolTip.Tip="Off: no schedule plays until it is on again"/>
+                            <TextBlock x:Name="SetSchedSummary" Theme="{StaticResource Help}" Margin="0,6,0,0"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Content="Open the Scheduler" Theme="{StaticResource PrimaryButton}" Click="SetSchedOpen_Click" Padding="12,5" Margin="0,0,8,0"/>
+                                <Button Content="Add schedule…" Click="SetSchedAdd_Click" Padding="12,5" Margin="0,0,8,0"/>
+                                <Button Content="History…" Click="SchedHistory_Click" Padding="12,5"/>
+                            </StackPanel>
+                            <CheckBox x:Name="SetSchedOverlap" Content="Warn me when a schedule I save overlaps another one" Margin="0,16,0,0" Click="SetSchedOverlap_Click"
+                                      ToolTip.Tip="Two schedules on the same sound card can't play together: the later one cuts in"/>
+                            <TextBlock Text="Songs on a network or USB drive" FontWeight="SemiBold" Margin="0,18,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="Songs of a schedule that are on a network drive (a NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out. A drive that can't be reached is tried again every minute; copies no schedule uses any more are removed."/>
+                            <TextBlock x:Name="SetSchedCopies" Theme="{StaticResource Help}" Margin="0,6,0,0"/>
+                            <Button Content="Open its folder" Click="SetSchedCopiesFolder_Click" HorizontalAlignment="Left" Padding="12,5" Margin="0,8,0,0"/>
+                        </StackPanel>
+
                         <StackPanel Tag="auto">
                             <TextBlock Text="Auto program" Theme="{StaticResource PageTitle}"/>
                             <TextBlock Theme="{StaticResource Help}"
@@ -1997,6 +2192,48 @@
                             </WrapPanel>
                         </StackPanel>
 
+                        <!-- operator lock (BK Audio Player's): MainWindow.OperatorLock.cs -->
+                        <StackPanel Tag="oplock">
+                            <TextBlock Text="Operator lock" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="With the lock on, the parts ticked below ask for a PIN. Playing the station stays free for everyone: play, stop, fade, the volume, the playlist and folder drops, the Library, pre-listen, jingles and carts, AUTO on / off, starting the Recorder and running a timed event now. For studios where volunteers run the music."/>
+                            <TextBlock x:Name="OpLockStatus" Theme="{StaticResource Help}" Margin="0,8,0,0" FontWeight="SemiBold"/>
+                            <TextBlock Text="THE PIN IS ASKED FOR" Theme="{StaticResource SectionTitle}" Margin="0,18,0,0"/>
+                            <TextBlock Theme="{StaticResource Help}" Margin="0,6,0,0"
+                                       Text="Always: Settings, Show / hide (and its profiles) and the right-click ticks on list headers — otherwise the lock could be switched off or buttons hidden."/>
+                            <CheckBox x:Name="OpLockSchedCheck" Margin="0,8,0,0" Click="OpLockAreas_Click"
+                                      Content="The Scheduler: adding, changing, deleting or turning off a timed event (YouTube ones too)"/>
+                            <CheckBox x:Name="OpLockAutoCheck" Margin="0,6,0,0" Click="OpLockAreas_Click"
+                                      Content="Auto program: clocks, the week and day logs"/>
+                            <CheckBox x:Name="OpLockRecCheck" Margin="0,6,0,0" Click="OpLockAreas_Click"
+                                      Content="Recording schedules: adding, changing, deleting or turning one off"/>
+                            <CheckBox x:Name="OpLockLayoutCheck" Margin="0,6,0,0" Click="OpLockAreas_Click"
+                                      Content="The layout: moving boxes and tabs, changing their widths"/>
+                            <TextBlock x:Name="OpLockPinTitle" Text="PIN" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <TextBlock x:Name="OpLockPinLabel" Text="PIN (4 to 8 digits)" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBox x:Name="OpLockPin1" Width="110" MaxLength="8" PasswordChar="•" VerticalAlignment="Center"/>
+                                <TextBlock Text="again" VerticalAlignment="Center" Margin="10,0,8,0"/>
+                                <TextBox x:Name="OpLockPin2" Width="110" MaxLength="8" PasswordChar="•" VerticalAlignment="Center"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button x:Name="OpLockSaveButton" Content="Turn the lock on" Theme="{StaticResource PrimaryButton}" Click="OpLockSave_Click" Padding="12,5" Margin="0,0,6,0"/>
+                                <Button x:Name="OpLockOffButton" Content="Turn the lock off" Theme="{StaticResource SmallButton}" Click="OpLockOff_Click"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="OpLockNote" Theme="{StaticResource Help}" Margin="0,8,0,0"/>
+                            <TextBlock Text="AFTER THE PIN" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <TextBlock Text="It stays open for" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="OpLockMinutesCombo" Width="120" SelectionChanged="OpLockMinutes_Changed"/>
+                                <TextBlock Text="after the last locked part is closed" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </WrapPanel>
+                            <TextBlock Theme="{StaticResource Help}" Margin="0,6,0,0"
+                                       Text="Or press the padlock in the top bar to lock at once (it closes Settings, Show / hide, Auto program and the recording schedules)."/>
+                            <TextBlock Theme="{StaticResource Help}" Margin="0,14,0,0"
+                                       Text="Closing the player has its own code: Exit protection. The PIN and the exit code can be the same number if you like."/>
+                            <TextBlock x:Name="OpLockForgotText" Theme="{StaticResource Help}" Margin="0,6,0,0"/>
+                        </StackPanel>
+
                         <!-- exit protection -->
                         <StackPanel Tag="exit">
                             <TextBlock Text="Exit protection" Theme="{StaticResource PageTitle}"/>
@@ -2051,6 +2288,31 @@
                         </StackPanel>
 
                         <!-- about: the app's logo, name and version -->
+                        <!-- updates -->
+                        <StackPanel Tag="updates">
+                            <TextBlock Text="Updates" Theme="{StaticResource PageTitle}"/>
+                            <TextBlock Theme="{StaticResource Help}"
+                                       Text="New versions of the player come from its page on GitHub. Your settings, library, playlists, schedules and logs stay as they are."/>
+                            <TextBlock x:Name="UpdateVersionText" Margin="0,14,0,0" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="UpdateStatusText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button x:Name="UpdateCheckButton" Content="Look for a new version now" Theme="{StaticResource SmallButton}" Click="UpdateCheckNow_Click"
+                                        Margin="0,0,6,6"/>
+                                <Button x:Name="UpdateInstallButton" Content="Install now" Theme="{StaticResource PrimaryButton}" Click="UpdateInstallNow_Click"
+                                        Margin="0,0,6,6" Padding="12,5" IsVisible="False"
+                                        ToolTip.Tip="The player quits, the new version is put in its place, and the player opens again by itself"/>
+                                <Button Content="What's new…" Theme="{StaticResource SmallButton}" Click="UpdateNotes_Click" Margin="0,0,6,6"
+                                        ToolTip.Tip="Opens the player's releases page on GitHub"/>
+                            </WrapPanel>
+                            <TextBlock Text="BY ITSELF" Theme="{StaticResource SectionTitle}" Margin="0,22,0,0"/>
+                            <CheckBox x:Name="UpdateCheckTick" Content="Look for a new version by itself (when the player starts, then every 6 hours)" Margin="0,8,0,0"
+                                      Click="UpdateTicks_Click"/>
+                            <CheckBox x:Name="UpdateInstallTick" Content="Download a new version by itself, and install it when I quit the player" Margin="0,8,0,0"
+                                      Click="UpdateTicks_Click"/>
+                            <TextBlock Theme="{StaticResource Help}" Margin="0,8,0,0"
+                                       Text="Installing never starts by itself while you are on air: it waits until you quit the player, or until you press Install now (the player then quits and opens again by itself, so the sound stops for a moment)."/>
+                        </StackPanel>
+
                         <StackPanel Tag="about">
                             <TextBlock Text="About" Theme="{StaticResource PageTitle}"/>
                             <Grid Margin="0,14,0,0">

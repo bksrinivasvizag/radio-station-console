@@ -31,7 +31,7 @@ public sealed class VisibilityManager
 
     /// <summary>Groups that stay visible in the "Simple view" preset.</summary>
     private static readonly HashSet<string> SimpleGroups = new(StringComparer.OrdinalIgnoreCase)
-        { "Now playing", "Transport", "Playlist", "Levels" };
+        { "Now playing", "Transport", "Playlist", "Levels", "Station" };
 
     private readonly Window _window;
     private readonly ControlVisibility _vis;
@@ -44,6 +44,16 @@ public sealed class VisibilityManager
 
     /// <summary>Opens the show / hide list (the main window points it at its Settings page). Null: a window of its own.</summary>
     public Action? OpenOptions { get; set; }
+
+    /// <summary>
+    /// The operator lock: true when showing or hiding something has to ask for the PIN first (null: never).
+    /// <see cref="Unlock"/> then asks it: true when the right PIN was typed.
+    /// </summary>
+    public Func<bool>? Locked { get; set; }
+    public Func<bool>? Unlock { get; set; }
+
+    /// <summary>Not locked, or unlocked now with the PIN.</summary>
+    private bool Allowed() => Locked?.Invoke() != true || Unlock?.Invoke() == true;
 
     /// <summary>A short message for the status line ("… hidden — bring it back in Settings › Show / hide").</summary>
     public event Action<string>? Message;
@@ -133,7 +143,17 @@ public sealed class VisibilityManager
         _grids[gridKey] = info;
 
         var menu = new ContextMenu();
-        menu.Opened += (_, _) => FillColumnMenu(menu, info);
+        menu.Opened += (_, _) =>
+        {
+            if (Locked?.Invoke() == true)
+            {
+                // the operator lock: the PIN first (with the menu closed), then the menu
+                menu.IsOpen = false;
+                menu.Dispatcher.BeginInvoke(() => { if (Unlock?.Invoke() == true) menu.IsOpen = true; });
+                return;
+            }
+            FillColumnMenu(menu, info);
+        };
         var style = new Style(typeof(DataGridColumnHeader), grid.TryFindResource(typeof(DataGridColumnHeader)) as Style);
         style.Setters.Add(new Setter(FrameworkElement.ContextMenuProperty, menu));
         grid.ColumnHeaderStyle = style;
@@ -344,8 +364,9 @@ public sealed class VisibilityManager
             if (d is FrameworkElement { ContextMenu: not null }) return;      // that control has its own menu
             var entry = _entries.FirstOrDefault(x => ReferenceEquals(x.Element, d));
             if (entry == null) continue;
-            ShowMenu(entry);
             e.Handled = true;
+            if (!Allowed()) return;          // (the operator lock)
+            ShowMenu(entry);
             return;
         }
     }
@@ -373,6 +394,7 @@ public sealed class VisibilityManager
     public void ShowOptions()
     {
         if (OpenOptions != null) { OpenOptions(); return; }
+        if (!Allowed()) return;
         var win = new ShowHideWindow(this) { Owner = _window };
         win.Show();
     }

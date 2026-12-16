@@ -54,7 +54,14 @@ public sealed class AppSettings
     public bool GlobalShortcuts { get; set; } = true;
 
     /// <summary>Id of the colour theme (see ThemePalette).</summary>
-    public string Theme { get; set; } = "radio";
+    public string Theme { get; set; } = "console";
+
+    /// <summary>Look for a new version on the player's GitHub page by itself (when it starts, then every few hours).</summary>
+    public bool UpdateCheck { get; set; } = true;
+    /// <summary>Fetch a new version by itself and install it when the player is closed (never while it plays).</summary>
+    public bool UpdateInstallOnClose { get; set; } = true;
+    /// <summary>When a new version was last looked for.</summary>
+    public DateTime? UpdateLastCheck { get; set; }
 
     public string? OutputDeviceId { get; set; }
 
@@ -160,6 +167,24 @@ public sealed class AppSettings
     public string? ExitCodeHash { get; set; }
     /// <summary>While the exit lock is on, also refuse Windows log off / shutdown requests (Windows can still force them). On a Mac: log out / restart requests.</summary>
     public bool ExitLockBlocksShutdown { get; set; } = true;
+
+    /// <summary>Salted hash of the operator lock's PIN (see OperatorLock). Empty = no operator lock.</summary>
+    public string? OperatorPinHash { get; set; }
+    /// <summary>The operator lock also closes the Scheduler (adding, changing, deleting, turning off timed events).</summary>
+    public bool OperatorLocksScheduler { get; set; } = true;
+    /// <summary>The operator lock also closes Auto program (clocks, the week, day logs).</summary>
+    public bool OperatorLocksAuto { get; set; } = true;
+    /// <summary>The operator lock also closes the Recorder's recording schedules.</summary>
+    public bool OperatorLocksRecordings { get; set; } = true;
+    /// <summary>The operator lock also freezes the layout (moving boxes and tabs, widths).</summary>
+    public bool OperatorLocksLayout { get; set; } = true;
+    /// <summary>After the right PIN the lock stays open this many minutes after the last locked part was closed.</summary>
+    public int OperatorOpenMinutes { get; set; } = 2;
+
+    /// <summary>The Scheduler is on: schedules play at their times (Settings › Scheduler; off: none plays).</summary>
+    public bool SchedulerOn { get; set; } = true;
+    /// <summary>Warn when a schedule being saved overlaps another one on the same sound card.</summary>
+    public bool SchedulerWarnOverlap { get; set; } = true;
 
     // ------------------------------------------------------------ storage
 

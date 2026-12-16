@@ -9,7 +9,7 @@ using RadioPlayer.Core.Models;
 namespace RadioPlayer;
 
 /// <summary>
-/// The On-air card at the top, as in the layout picture: a red dot and ON AIR, where the song came from on the right
+/// The On-air card at the top, laid out as a player deck: a red dot and ON AIR, where the song came from beside it
 /// ("AUTO · clock “Telugu Hits” · Songs"), the title with artist · album (year), the song's waveform filling up as it plays,
 /// and the times with the file type and bit rate.
 /// </summary>

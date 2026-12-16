@@ -16,6 +16,9 @@ Ready-made copies are on the [Releases](../../releases) page:
   The Mac app is not signed with an Apple Developer ID, so macOS stops it the first time: open it once, then go to
   **System Settings › Privacy & Security**, press **Open Anyway** and confirm. After that it opens normally.
 
+From version 1.1.0 on, the player updates itself from that page: it looks for a new version when it starts and every 6 hours, downloads
+it, and installs it when you close the player (never while it plays by itself). Settings › Updates has **Install now** and the switches.
+
 ## Run it (from the source)
 
 ```powershell
@@ -59,17 +62,20 @@ dotnet test
 | Library (Jazler style) | Categories per kind of track (songs, jingles, sweepers, voice tracks), per-track scheduling properties (enabled, availability dates, time blocks, least repetition, linked artists, bookmark), mass import by folder / subfolder / genre tag, mass change, play history, search and filters. |
 | Auto program (Jazler style) | **Clocks** (hourly templates of slots with rules), a **7 x 24 week grid** painted with clocks plus date overrides, **day logs** created from them with artist separation, next-day separation and automatic rest times, a creation log and a list of every rule that had to be relaxed. **AUTO** mode plays the day log, keeps 20 minutes queued, joins the log at the current time after a restart and rolls over at midnight. |
 | Cart wall | 24 instant-play pads (F1-F12, Shift+F1-F12) over the music with ducking. |
-| Timed events | Play now, play next, replace playlist, jingle over music, stop; daily, chosen weekdays or one date. |
+| Scheduler | Schedules that play chosen songs (from the library, playlists, YouTube, the song playing now or files), songs from a folder in turn, or stop the music; any number of start times with an optional "until", every day, today, one date or chosen weekdays. Start at the time (with a fade, optionally early), after the current song or over the music; afterwards resume, go on or stop, or replace the playlist; another sound card and volume per schedule. Songs on network or USB drives are copied locally. Overlap warning, "Coming up — next hour" with skip and undo, amber scheduled songs in the playlist and Timeline, and a History with export. |
 | Pre-listen | A second sound card for headphones: audition a library track without putting it on air. If that card is unplugged it stays silent and never falls back to the on-air card. Test beep for both cards. |
 | Remote control | Phone or tablet page over Wi-Fi (play, pause, next, volume, queue, library search, AUTO), with a key, a QR code and live updates. BK Audio Player compatible `/api` commands. Off until you turn it on. |
 | YouTube | Search YouTube or paste a video or playlist link, then add songs to the playlist, play them next, or save them into the library. Each song is saved as an MP3 first (so it plays, crossfades and logs like any file), in a cache that trims itself and never deletes queued songs. Uses yt-dlp and ffmpeg. |
-| Themes | Radio (dark green), Midnight, Studio, Serene (light), Serene dark. Switch live in Settings. |
+| Themes | Console (near-black with bright green, the default), Radio (dark green), Midnight, Studio, Serene (light), Serene dark. Switch live in Settings. |
+| Station logo and name | A picture of your station's logo (Settings › Station & look) shows with the station name at the top left of the player and at the top of the Log tab, and on log reports. It is kept in the data folder and in backups. |
 | Show / hide | Every button, slider, line and card can be hidden: right-click it and choose Hide, or Settings, Layout & show/hide. Tabs are hidden from the ⋯ menu of their box. Ctrl+Shift+H opens the list from anywhere. "Simple view" keeps only the essentials. |
+| Operator lock | A PIN of 4 to 8 digits for Settings and, as ticked, the Scheduler, Auto program, recording schedules and the layout. Everything that plays the station stays free; it stays open a few minutes after the PIN, and the padlock in the top bar locks it at once. |
 | Exit protection | With an exit code set, the player cannot be closed (X, Alt+F4, taskbar, Windows shutdown) until the code is typed. Wrong codes lock out for a while. |
 | Unattended station | Start with Windows, switch AUTO on at start, start playing at start. Sleep timer. |
 | Keyboard | Media keys and Ctrl+Alt+Shift+Space / Left / Right / Up / Down work when the player is not in front; Ctrl+Space and friends inside the player, Ctrl+, opens Settings. |
 | Backup | One file with settings, library, clocks, week, cart wall, events and day logs. A restore takes effect at the next start and keeps what it replaced. |
-| Broadcast | Two daily logs in the Log tab (any earlier day can be picked; right-click a line to play it again, show it in Explorer or copy its path): the **Player log** (`yyyy-MM-dd.csv`: everything — songs with where they were picked from, jingles, buttons pressed, the system) and the **Songs log** (`yyyy-MM-dd songs.csv`, opens in Excel: start and end time, how long it played, title, artist, where it was picked from, the full path, and whether it played to the end). Now-playing text file with a custom format, level meters. |
+| Broadcast | Two daily logs in the Log tab (any earlier day can be picked; right-click a line to play it again, show it in Explorer or copy its path): the **Player log** (`yyyy-MM-dd.csv`: everything — songs with where they were picked from, jingles, buttons pressed, the system) and the **Songs log** (`yyyy-MM-dd songs.csv`, opens in Excel: start and end time, how long it played, title, artist, where it was picked from, the full path, and whether it played to the end). **Save as report…** makes the shown log a page with the station's logo and name, to print or save as a PDF. Now-playing text file with a custom format, level meters. |
+| Updates | Looks for a new version on the GitHub releases page (at the start, then every 6 hours), downloads it and checks its size and SHA-256, and installs it when the player is closed, or at once with Install now (the player then opens again). Never while it plays by itself. Can be turned off in Settings › Updates. |
 
 ### About the exit code
 
@@ -87,10 +93,12 @@ Save only material you have the right to broadcast. Live streams, premieres and 
 ## Logo
 
 The app's logo (a white microphone with sound waves and the star of light on a blue tile, drawn sharp at every size) is the program's icon: the window, the taskbar, Alt+Tab and the Start menu and desktop shortcuts. It is also on the phone remote page (beside the title, as the browser tab icon and as the home-screen icon on a phone) and on Settings › About, which also shows the version and opens the data folder. It is drawn from shapes by `tools/LogoMaker`, which writes `assets/app.ico` and the PNG sizes (see `assets/README.md`).
+Your own station's logo is separate: Settings › Station & look › Station logo (see the table above).
 
 ## Where data lives
 
-`%APPDATA%\RadioPlayer` on Windows, `~/Library/Application Support/RadioPlayer` on a Mac: settings, library database, clocks and week (`program.json`), day logs (`Schedules`), cart wall, timed events, play logs, last playlist, `tools` (yt-dlp), `YouTubeCache`.
+`%APPDATA%\RadioPlayer` on Windows, `~/Library/Application Support/RadioPlayer` on a Mac: settings, library database, clocks and week (`program.json`), day logs (`Schedules`), cart wall, timed events, play logs, last playlist, the station logo (`station-logo.png`), `tools` (yt-dlp), `YouTubeCache`,
+`Updates` (a downloaded new version, until it is installed).
 Set the `RADIOPLAYER_DATA` environment variable to use a different folder (portable use, demos, tests).
 
 ## Code layout

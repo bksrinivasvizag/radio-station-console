@@ -76,7 +76,7 @@ public partial class MainWindow
     {
         if (_stripCols == null) return;
         var sizes = StripSizes();
-        bool locked = _settings.LayoutLocked;
+        bool locked = LayoutFrozen;
         for (int i = 0; i < 5; i++)
         {
             bool shown = _stripParts[i].IsVisible;

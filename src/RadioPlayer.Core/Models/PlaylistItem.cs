@@ -55,6 +55,15 @@ public sealed class PlaylistItem : INotifyPropertyChanged
         var info = new TrackInfo { Path = folder, Title = name.Length > 0 ? name : folder, Artist = "Folder", Album = folder };
         return new PlaylistItem(info) { FolderPath = folder, FolderOptions = options, Source = source };
     }
+    // ---- a scheduled song (the Scheduler put it in): shown in amber, it leaves the playlist when it has played
+
+    private ScheduleMark? _sched;
+    /// <summary>The schedule and time this song plays for; null: an ordinary song.</summary>
+    public ScheduleMark? Sched { get => _sched; set { if (Set(ref _sched, value)) { Changed(nameof(IsScheduled)); Changed(nameof(Marks)); } } }
+    public bool IsScheduled => _sched != null;
+    /// <summary>Where it starts next time it is opened (a song a schedule interrupted goes on where it was), in seconds; 0: as usual.</summary>
+    public double ResumeSeconds { get; set; }
+
     /// <summary>When it last went on air (for the songs log: from what time to what time).</summary>
     public DateTime? StartedAt { get; set; }
 
@@ -107,6 +116,7 @@ public sealed class PlaylistItem : INotifyPropertyChanged
         {
             if (IsFolder) return FolderInfo;
             var parts = new List<string>();
+            if (Sched != null) parts.Add($"scheduled · {Sched.Name} at {Sched.Label}");
             if (FromFolder != null) parts.Add($"from the folder “{FromFolder.Title}”");
             if (PlayAt is { } at) parts.Add($"at {at:HH:mm}");
             if (StartSeconds > 0) parts.Add($"{Clock(StartSeconds)} – {(CutSeconds > StartSeconds ? Clock(CutSeconds) : "end")}");

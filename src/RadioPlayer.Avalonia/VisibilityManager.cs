@@ -37,7 +37,7 @@ public sealed class VisibilityManager
 
     /// <summary>Groups that stay visible in the "Simple view" preset.</summary>
     private static readonly HashSet<string> SimpleGroups = new(StringComparer.OrdinalIgnoreCase)
-        { "Now playing", "Transport", "Playlist", "Levels" };
+        { "Now playing", "Transport", "Playlist", "Levels", "Station" };
 
     private readonly Window _window;
     private readonly ControlVisibility _vis;
@@ -63,6 +63,16 @@ public sealed class VisibilityManager
 
     /// <summary>Opens the show / hide list (the main window points it at its Settings page). Null: a window of its own.</summary>
     public Action? OpenOptions { get; set; }
+
+    /// <summary>
+    /// The operator lock: true when showing or hiding something has to ask for the PIN first (null: never).
+    /// <see cref="Unlock"/> then asks it: true when the right PIN was typed.
+    /// </summary>
+    public Func<bool>? Locked { get; set; }
+    public Func<bool>? Unlock { get; set; }
+
+    /// <summary>Not locked, or unlocked now with the PIN.</summary>
+    private bool Allowed() => Locked?.Invoke() != true || Unlock?.Invoke() == true;
 
     /// <summary>A short message for the status line ("… hidden — bring it back in Settings › Show / hide").</summary>
     public event Action<string>? Message;
@@ -163,6 +173,7 @@ public sealed class VisibilityManager
     private static void OnHeaderContext(DataGridColumnHeader header, ContextRequestedEventArgs e)
     {
         if (e.Handled || header.FindAncestorOfType<DataGrid>() is not { } grid || !Hooks.TryGetValue(grid, out var hook)) return;
+        if (!hook.Owner.Allowed()) { e.Handled = true; return; }      // (the operator lock: the PIN first, then the menu)
         var menu = new ContextMenu();
         hook.Owner.FillColumnMenu(menu, hook.Info);
         if (e.TryGetPosition(header, out var at))
@@ -389,8 +400,10 @@ public sealed class VisibilityManager
             if (d is DataGridColumnHeader h && h.FindAncestorOfType<DataGrid>() is { } g && Hooks.TryGetValue(g, out _)) return;  // the column menu
             var entry = _entries.FirstOrDefault(x => ReferenceEquals(x.Element, d));
             if (entry == null) continue;
-            ShowMenu(entry, e.GetPosition(entry.Element));
             e.Handled = true;
+            var at = e.GetPosition(entry.Element);
+            if (!Allowed()) return;          // (the operator lock)
+            ShowMenu(entry, at);
             return;
         }
     }
@@ -415,6 +428,7 @@ public sealed class VisibilityManager
     public void ShowOptions()
     {
         if (OpenOptions != null) { OpenOptions(); return; }
+        if (!Allowed()) return;
         var win = new ShowHideWindow(this);
         Ui.Show(win, _window);
     }

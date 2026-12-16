@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RadioPlayer.Controls;
 using RadioPlayer.Core.Recording;
+using RadioPlayer.Core.Services;
 using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Shape = Avalonia.Controls.Shapes.Shape;
 
@@ -868,7 +869,12 @@ public partial class MainWindow
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var check = new CheckBox { IsChecked = it.Enabled, VerticalAlignment = VerticalAlignment.Center };
             ToolTip.SetTip(check, "This recording schedule on / off");
-            check.Click += (_, _) => { it.Enabled = check.IsChecked == true; RecSchedSave(); };
+            check.Click += (_, _) =>
+            {
+                if (!OpOk(OperatorArea.RecordingSchedules, "Recording schedules are locked. Type the PIN to open them.")) { check.IsChecked = it.Enabled; return; }    // (the operator lock)
+                it.Enabled = check.IsChecked == true;
+                RecSchedSave();
+            };
             var icon = new Icon { Kind = "rec", Width = 11, Height = 11, Margin = new Thickness(4, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             icon.SetResourceReference(RadioPlayer.Controls.Icon.ForegroundProperty, "MuteOnBrush");
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -881,6 +887,7 @@ public partial class MainWindow
             var edit = IconBtn("edit", "Edit", () => EditRecSchedule(it));
             var del = IconBtn("trash", "Delete", () =>
             {
+                if (!OpOk(OperatorArea.RecordingSchedules, "Recording schedules are locked. Type the PIN to open them.")) return;
                 if (!Ui.Confirm(_recSchedWin, $"Delete the recording schedule “{(it.Name.Length > 0 ? it.Name : "Scheduled recording")}”?\n\nThe recordings it made are not touched.")) return;
                 RecOpt.Schedules.Remove(it);
                 RecSchedSave();
@@ -911,6 +918,7 @@ public partial class MainWindow
 
     private void EditRecSchedule(RecordingSchedule? existing)
     {
+        if (!OpOk(OperatorArea.RecordingSchedules, "Recording schedules are locked. Type the PIN to open them.")) return;     // (the operator lock)
         Window owner = _recSchedWin is { IsVisible: true } rs ? rs : _recWin is { IsVisible: true } w ? w : _settingsWindow is { IsVisible: true } s ? s : this;
         var it = existing == null
             ? new RecordingSchedule { Id = "", Enabled = true }
@@ -1134,6 +1142,7 @@ public partial class MainWindow
                         new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root });
         dlg.SizeToContent = SizeToContent.Height;
         dlg.MaxHeight = RecWorkAreaHeight() - 40;
+        dlg.Tag = OpLockedTag;                  // (the operator lock stays open while it is up)
         dlg.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Escape) dlg.Close(false); }, RoutingStrategies.Tunnel);
         dlg.Opened += (_, _) => Dispatcher.UIThread.Post(() => nameBox.Focus(), DispatcherPriority.Input);
         Ui.ShowDialog(dlg, owner);

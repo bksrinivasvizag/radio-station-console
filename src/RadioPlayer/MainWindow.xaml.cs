@@ -53,7 +53,7 @@ public partial class MainWindow : Window
         _playlist.Folders = new FolderQueue(System.IO.Path.Combine(AppSettings.DataDir, "folder-rounds.json"));   // folders in the playlist (their rounds)
         _library = new LibraryService();
         _scheduler = new SchedulerService(ui);
-        _runner = new ScheduleRunner(_playlist, _engine);
+        _runner = new ScheduleRunner(_playlist, _engine, _scheduler, _settings, ui);
         _cart = new CartWallService();
         _log = new BroadcastLog(_settings);
 
@@ -79,6 +79,10 @@ public partial class MainWindow : Window
         AddSearchClear(SearchBox, SearchBoxHost);
         AddSearchClear(YtBox, YtBoxHost);
         InitFolderEntries();
+        InitScheduler();
+        InitOperatorLock();
+        InitBrand();
+        InitUpdates();
 
         Title = _settings.DisplayName;
         DarkTitleBar.Apply(this);
@@ -219,12 +223,6 @@ public partial class MainWindow : Window
             if (_engine.ActiveCarts == 0) CartText.Text = "";
         }, null);
 
-        _scheduler.EventDue += ev =>
-        {
-            _log.LogSystem($"Schedule: {ev.Name}");
-            _runner.Run(ev);
-        };
-        _runner.Message += msg => { SetStatus(msg); RefreshLog(); };
     }
 
     private void WireBars()
@@ -304,8 +302,9 @@ public partial class MainWindow : Window
             double part = len > TimeSpan.Zero ? pos.TotalSeconds / len.TotalSeconds : 0;
             if (!SeekBar.IsScrubbing && len > TimeSpan.Zero) SeekBar.Value = part;
             OnAirProgress.Value = part;
-            OnAirElapsed.Text = FormatTime(pos);
-            OnAirRemaining.Text = "-" + FormatTime(len - pos);
+            OnAirElapsed.Text = OnAirClock.Text = DeckTime(pos);
+            OnAirRemaining.Text = "−" + DeckTime(len - pos);
+            OnAirLength.Text = DeckTime(len);
             if (!SeekBar.IsScrubbing) ShowPlayerTimes(pos, len);
             SetOnAirState(_engine.IsPaused ? "PAUSED" : "ON AIR", _engine.IsPaused ? "WarnBrush" : "DangerBrush");
             PlayIcon.Kind = _engine.IsPlaying ? "pause" : "play";
@@ -322,6 +321,13 @@ public partial class MainWindow : Window
             RefreshTimeline();
         }
         if (_tick % 750 == 0) RefreshAutoToday();               // about every minute
+    }
+
+    /// <summary>A time as on a player deck (the On-air card): 01:06, 1:02:05.</summary>
+    private static string DeckTime(TimeSpan t)
+    {
+        if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
     }
 
     private static string FormatTime(TimeSpan t)
@@ -349,8 +355,8 @@ public partial class MainWindow : Window
         TitleText.Text = PlayerTitleText.Text = "Nothing playing";
         ArtistText.Text = PlayerArtistText.Text = _playlist.Items.Count == 0 ? "Add songs from the left to start" : "Press play to start the playlist";
         ShowOnAirCard(null);
-        OnAirElapsed.Text = "0:00";
-        OnAirRemaining.Text = "-0:00";
+        OnAirElapsed.Text = OnAirClock.Text = OnAirLength.Text = "00:00";
+        OnAirRemaining.Text = "−00:00";
         ShowPlayerTimes(TimeSpan.Zero, TimeSpan.Zero);
         SeekBar.Value = OnAirProgress.Value = 0;
         UpdateComingUp(DateTime.Now);
@@ -360,12 +366,11 @@ public partial class MainWindow : Window
         Title = _settings.DisplayName;
     }
 
-    /// <summary>The red dot and ON AIR (yellow PAUSED, grey STOPPED) at the top of the On-air card.</summary>
+    /// <summary>ON AIR with a red dot (a yellow dot for PAUSED, grey for STOPPED) at the top of the On-air card.</summary>
     private void SetOnAirState(string text, string brushKey)
     {
         if (OnAirText.Text == text) return;
-        OnAirText.Text = text;
-        OnAirText.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+        OnAirText.Text = text;                                   // (the word stays grey, as on a player deck: the dot has the colour)
         OnAirDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, brushKey);
     }
 
@@ -677,42 +682,6 @@ public partial class MainWindow : Window
             if (index < _cart.Pads.Count) { TriggerPad(_cart.Pads[index]); e.Handled = true; }
         }
     }
-
-    // =================================================================== scheduler
-
-    private void ScheduleAdd_Click(object sender, RoutedEventArgs e)
-    {
-        var ev = new ScheduledEvent();
-        var dlg = new EventEditorWindow(ev) { Owner = this };
-        if (dlg.ShowDialog() == true) { _scheduler.Events.Add(ev); _scheduler.Save(); }
-    }
-
-    private void ScheduleEdit_Click(object sender, RoutedEventArgs e)
-    {
-        if (ScheduleGrid.SelectedItem is not ScheduledEvent ev) return;
-        var dlg = new EventEditorWindow(ev) { Owner = this };
-        if (dlg.ShowDialog() == true) { ev.LastRun = null; _scheduler.Save(); }
-    }
-
-    private void Schedule_DoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) != null) ScheduleEdit_Click(sender, e);
-    }
-
-    private void ScheduleDelete_Click(object sender, RoutedEventArgs e)
-    {
-        if (ScheduleGrid.SelectedItem is not ScheduledEvent ev) return;
-        if (!Ui.Confirm(this, $"Delete \"{ev.Name}\"?")) return;
-        _scheduler.Events.Remove(ev);
-        _scheduler.Save();
-    }
-
-    private void ScheduleRun_Click(object sender, RoutedEventArgs e)
-    {
-        if (ScheduleGrid.SelectedItem is ScheduledEvent ev) _runner.Run(ev);
-    }
-
-    private void ScheduleEnabled_Click(object sender, RoutedEventArgs e) => _scheduler.Save();
 
     // =================================================================== settings
 

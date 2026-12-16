@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
+using RadioPlayer.Core.Services;
 
 namespace RadioPlayer;
 
@@ -43,6 +44,7 @@ public partial class MainWindow
         var list = TabsOf(box);
         int i = list.IndexOf(tab), n = list.Count;
         if (i < 0) return;
+        if (!OpOk(OperatorArea.Layout, "The layout is locked. Type the PIN to open it.")) return;
         var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
         menu.Items.Add(MenuTitle($"“{_pages[tab].Name.ToUpperInvariant()}” · PLACE IN THE ROW"));
         menu.Items.Add(MenuAction("◀  Move left", i > 0, () => PlaceTab(tab, box, i - 1)));

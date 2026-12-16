@@ -5,21 +5,21 @@
     <Application.Resources>
 
         <!-- ============ palette ============ -->
-        <Color x:Key="BgColor">#14171C</Color>
-        <SolidColorBrush x:Key="BgBrush" Color="#14171C"/>
-        <SolidColorBrush x:Key="PanelBrush" Color="#1B1F26"/>
-        <SolidColorBrush x:Key="Panel2Brush" Color="#232A35"/>
-        <SolidColorBrush x:Key="HoverBrush" Color="#2C3544"/>
-        <SolidColorBrush x:Key="BorderBrush" Color="#323B4A"/>
-        <SolidColorBrush x:Key="TextBrush" Color="#E6E9EF"/>
-        <SolidColorBrush x:Key="MutedBrush" Color="#8A93A5"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#2FB67C"/>
+        <Color x:Key="BgColor">#101318</Color>
+        <SolidColorBrush x:Key="BgBrush" Color="#101318"/>
+        <SolidColorBrush x:Key="PanelBrush" Color="#1B2028"/>
+        <SolidColorBrush x:Key="Panel2Brush" Color="#252C36"/>
+        <SolidColorBrush x:Key="HoverBrush" Color="#2F3743"/>
+        <SolidColorBrush x:Key="BorderBrush" Color="#303947"/>
+        <SolidColorBrush x:Key="TextBrush" Color="#E9EDF3"/>
+        <SolidColorBrush x:Key="MutedBrush" Color="#9AA7B8"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#5BEB7C"/>
         <SolidColorBrush x:Key="OnAccentBrush" Color="#08140F"/>
-        <SolidColorBrush x:Key="Accent2Brush" Color="#4C8DFF"/>
-        <SolidColorBrush x:Key="DangerBrush" Color="#E5484D"/>
-        <SolidColorBrush x:Key="WarnBrush" Color="#F5A524"/>
-        <SolidColorBrush x:Key="OnAirRowBrush" Color="#1F4A3A"/>
-        <SolidColorBrush x:Key="SelectedRowBrush" Color="#2B4C7E"/>
+        <SolidColorBrush x:Key="Accent2Brush" Color="#68B7FF"/>
+        <SolidColorBrush x:Key="DangerBrush" Color="#F2696E"/>
+        <SolidColorBrush x:Key="WarnBrush" Color="#EFBC6A"/>
+        <SolidColorBrush x:Key="OnAirRowBrush" Color="#284939"/>
+        <SolidColorBrush x:Key="SelectedRowBrush" Color="#2E465E"/>
         <!-- "on" colours (ThemeManager sets darker shades for the light theme) -->
         <SolidColorBrush x:Key="OnBrush" Color="#FFD43B"/>
         <SolidColorBrush x:Key="OnBgBrush" Color="#33F5C400"/>
