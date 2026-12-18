@@ -1,4 +1,10 @@
-## What's new in 1.1.1
+## What's new in 1.1.2
+
+- The big clock at the top left now gets smaller when its card is narrow, instead of being cut off (for example "15:30:" without the
+  seconds, next to the station's name and logo). At its normal width it stays as it was.
+- Players with 1.1.1 find this version by themselves (Settings › Updates) and install it when they are closed.
+
+## Fixed in 1.1.1
 
 - **Fixed: version 1.1.0 did not start.** No window appeared: on Windows the player stayed running out of sight, on the Mac it
   closed at once. If you installed 1.1.0 on Windows, first end every **RadioPlayer** in Task Manager (or restart Windows), then run
