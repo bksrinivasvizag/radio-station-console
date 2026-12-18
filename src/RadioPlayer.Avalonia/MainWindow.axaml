@@ -68,7 +68,14 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <TextBlock x:Name="DateText" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="ClockText" Grid.Row="1" Text="00:00:00" FontSize="33" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <!-- the time gets smaller when the card is narrow (with the station card beside the strip, or a narrow clock part),
+                         never bigger; the hidden 00:00:00 keeps its size steady from one second to the next -->
+                    <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Grid>
+                            <TextBlock Text="00:00:00" FontSize="33" FontWeight="SemiBold" Opacity="0"/>
+                            <TextBlock x:Name="ClockText" Text="00:00:00" FontSize="33" FontWeight="SemiBold"/>
+                        </Grid>
+                    </Viewbox>
                     <TextBlock x:Name="NextEventText" Grid.Row="2" Foreground="{DynamicResource Accent2Brush}" FontSize="12"
                                TextTrimming="CharacterEllipsis" Text="No timed events"/>
                 </Grid>
