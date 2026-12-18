@@ -42,9 +42,14 @@ public class ExitLockTests
         Assert.StartsWith("v1:", a.ExitCodeHash);
         Assert.NotEqual(a.ExitCodeHash, b.ExitCodeHash);          // different salts
 
-        // survives being saved and loaded again
-        var json = System.Text.Json.JsonSerializer.Serialize(a);
-        var back = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json)!;
+        // survives being saved and loaded again (as AppSettings.Save and Load do it: a number that is not set, such as the Recorder
+        // window's place before it was first opened, is NaN and is written as "NaN")
+        var options = new System.Text.Json.JsonSerializerOptions
+        {
+            NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        };
+        var json = System.Text.Json.JsonSerializer.Serialize(a, options);
+        var back = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json, options)!;
         Assert.True(new ExitLock(back).Verify("secret-code").Ok);
     }
 

@@ -21,6 +21,14 @@ public class AppUpdaterTests
 
     private static UpdateInfo? Parse(string json) => AppUpdater.Parse(JsonDocument.Parse(json).RootElement);
 
+    // 1.1.0 could not start: the updater read the player's version before it was set (the order of its static values)
+    [Fact]
+    public void The_running_version_can_be_read()
+    {
+        Assert.Matches(@"^\d+\.\d+\.\d+$", AppUpdater.CurrentText);
+        Assert.Equal(AppUpdater.CurrentText, $"{AppUpdater.Current.Major}.{AppUpdater.Current.Minor}.{AppUpdater.Current.Build}");
+    }
+
     [Theory]
     [InlineData("v1.2.0", "1.2.0")]
     [InlineData("1.10.3", "1.10.3")]

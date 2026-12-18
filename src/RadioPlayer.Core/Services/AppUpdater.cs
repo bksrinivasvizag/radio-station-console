@@ -28,7 +28,14 @@ public static class AppUpdater
     public static string ReleasesPage => $"https://github.com/{Repo}/releases";
     public static readonly TimeSpan CheckEvery = TimeSpan.FromHours(6);
 
-    private static readonly HttpClient Http = MakeClient();
+    /// <summary>The version of the player that is running (set from the release's version when it is built).</summary>
+    // (first: static values are set in the order they are written here, and the web client below carries this version in its name;
+    // in 1.1.0 the client came first, read the version before it was set, and the player could not start)
+    public static Version Current { get; } = Three(Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(1, 0, 0));
+    public static string CurrentText => $"{Current.Major}.{Current.Minor}.{Current.Build}";
+
+    // (made the first time the player asks GitHub, not when the player starts)
+    private static readonly Lazy<HttpClient> Http = new(MakeClient);
 
     private static HttpClient MakeClient()
     {
@@ -36,10 +43,6 @@ public static class AppUpdater
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("RadioStationConsole", CurrentText));
         return http;
     }
-
-    /// <summary>The version of the player that is running (set from the release's version when it is built).</summary>
-    public static Version Current { get; } = Three(Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(1, 0, 0));
-    public static string CurrentText => $"{Current.Major}.{Current.Minor}.{Current.Build}";
 
     private static Version Three(Version v) => new(Math.Max(0, v.Major), Math.Max(0, v.Minor), Math.Max(0, v.Build));
 
@@ -103,7 +106,7 @@ public static class AppUpdater
         cts.CancelAfter(TimeSpan.FromSeconds(30));
         using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases/latest");
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        using var res = await Http.SendAsync(req, cts.Token).ConfigureAwait(false);
+        using var res = await Http.Value.SendAsync(req, cts.Token).ConfigureAwait(false);
         if (res.StatusCode == System.Net.HttpStatusCode.NotFound) return null;           // (no release yet)
         res.EnsureSuccessStatusCode();
         await using var stream = await res.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
@@ -155,7 +158,7 @@ public static class AppUpdater
         if (ReadyFile(info) is { } ready) return ready;
         Directory.CreateDirectory(UpdatesDir);
         string file = FileFor(info), part = file + ".part";
-        using (var res = await Http.GetAsync(info.AssetUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+        using (var res = await Http.Value.GetAsync(info.AssetUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
         {
             res.EnsureSuccessStatusCode();
             long total = res.Content.Headers.ContentLength ?? info.Size;

@@ -89,7 +89,11 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Closing += OnClosing;
         PreviewKeyDown += Window_PreviewKeyDown;
+        Made = true;
     }
+
+    /// <summary>The main window was made in full (until then an error means the player cannot start: see App).</summary>
+    public static bool Made { get; private set; }
 
     // =================================================================== startup / shutdown
 

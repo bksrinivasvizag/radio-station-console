@@ -16,7 +16,7 @@
     <Product>Radio Station Console</Product>
     <AssemblyTitle>Radio Station Console</AssemblyTitle>
     <Description>Radio station automation: library, clock scheduler, live assist, YouTube and remote control</Description>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

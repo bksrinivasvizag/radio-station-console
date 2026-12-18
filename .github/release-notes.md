@@ -1,4 +1,11 @@
-## What's new in 1.1.0
+## What's new in 1.1.1
+
+- **Fixed: version 1.1.0 did not start.** No window appeared: on Windows the player stayed running out of sight, on the Mac it
+  closed at once. If you installed 1.1.0 on Windows, first end every **RadioPlayer** in Task Manager (or restart Windows), then run
+  this Setup. Your settings, library, playlists, schedules and logs were not touched.
+- If the player ever cannot start, it now says why and closes, instead of running on without a window.
+
+## New in 1.1.0
 
 - **A new Scheduler**, with every option of BK Audio Player's:
   - A schedule plays songs you choose, songs from a folder in turn (none repeats until the whole folder has played), or stops the music.

@@ -23,6 +23,21 @@ public partial class App : Application
         {
             LogError("UI", e.Exception);
             e.Handled = true;
+            if (!RadioPlayer.MainWindow.Made)
+            {
+                // the main window could not be made: say so and end, rather than run on without a window (opening it again
+                // would only add another player without a window)
+                var inner = e.Exception;
+                while (inner.InnerException != null) inner = inner.InnerException;
+                try
+                {
+                    MessageBox.Show($"{AppSettings.AppName} could not start:\n\n{inner.Message}\n\nThe details are in errors.log in the data folder:\n{AppSettings.DataDir}",
+                        AppSettings.AppName, MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+                catch { /* (no message box: the log has it) */ }
+                Shutdown(1);
+                return;
+            }
             try
             {
                 if (Windows.OfType<MainWindow>().FirstOrDefault() is { } main)
