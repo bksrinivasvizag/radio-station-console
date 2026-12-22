@@ -488,6 +488,9 @@ public partial class MainWindow
     {
         _muted = false;
         ApplyVolume();
+        if (_loadingSettings) return;
+        _volumeSave.Stop();
+        _volumeSave.Start();
     }
 
     private void UpdateAnnounceButton()
@@ -631,29 +634,39 @@ public partial class MainWindow
         text?.SetResourceReference(TextBlock.ForegroundProperty, on ? "AccentBrush" : "MutedBrush");
     }
 
-    private void RefreshDevices_Click(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// The list of sound cards, with the one of <paramref name="keepId"/> chosen. First entry: whatever the system uses as its default.
+    /// A chosen card that is not connected now stays chosen (the sound goes to the default card meanwhile).
+    /// </summary>
+    private void FillDevices(string keepId)
     {
-        string keepId = (DeviceCombo.SelectedItem as AudioDevice)?.Id ?? _settings.OutputDeviceId ?? "";
         bool was = _loadingSettings;
         _loadingSettings = true;
         try
         {
-            // MAC: the first entry is the backend's name for the default output ("Mac default output"; WPF: "Windows default output")
             var list = new[] { new AudioDevice("", AudioBackend.Current.DefaultDeviceName) }.Concat(PlayerEngine.GetOutputDevices()).ToList();
             var keep = list.FirstOrDefault(d => d.Id == keepId);
             if (keep == null)
             {
-                // the chosen card is not connected now: it stays chosen (the sound goes to the default card meanwhile)
                 keep = new AudioDevice(keepId, "(not connected) chosen sound card");
                 list.Add(keep);
             }
             _devices = list;
             DeviceCombo.ItemsSource = _devices;
             DeviceCombo.SelectedItem = keep;
-            InitCueDevices();
         }
         finally { _loadingSettings = was; }
-        SetStatus($"Sound cards looked up again: {_devices.Count(d => d.Id != "" && !d.Name.StartsWith("(not connected)"))} found.");
+    }
+
+    private void RefreshDevices_Click(object? sender, RoutedEventArgs e)
+    {
+        FillDevices((DeviceCombo.SelectedItem as AudioDevice)?.Id ?? _settings.OutputDeviceId ?? "");
+        bool was = _loadingSettings;
+        _loadingSettings = true;
+        try { InitCueDevices(); }
+        finally { _loadingSettings = was; }
+        if (_outputOnDefault && DeviceCombo.SelectedItem is AudioDevice card && !NotConnected(card)) StartOutput();     // the chosen card is there now
+        SetStatus($"Sound cards looked up again: {_devices.Count(d => d.Id != "" && !NotConnected(d))} found.");
     }
 
     // =================================================================== fit to the width

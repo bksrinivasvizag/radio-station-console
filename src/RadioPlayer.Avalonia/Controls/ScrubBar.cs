@@ -74,7 +74,7 @@ public sealed class ScrubBar : Control
             if (fh > 0.5)
                 dc.DrawRectangle(Fill, null, new Rect(x, h - fh, barW, fh), barW / 2, barW / 2);
             double ty = Math.Clamp(h - fh, 5, Math.Max(5, h - 5));
-            dc.DrawRectangle(Brushes.White, null, new Rect(w / 2 - 9, ty - 5, 18, 10), 5, 5);
+            dc.DrawRectangle(Brushes.White, new Pen(Fill, 1), new Rect(w / 2 - 9, ty - 5, 18, 10), 5, 5);
             return;
         }
         double barH = Math.Min(h, 6);
@@ -84,7 +84,7 @@ public sealed class ScrubBar : Control
         if (fw > 0.5)
             dc.DrawRectangle(Fill, null, new Rect(0, y, fw, barH), barH / 2, barH / 2);
         if (IsPointerOver || IsScrubbing)
-            dc.DrawEllipse(Brushes.White, null, new Point(Math.Max(5, Math.Min(w - 5, fw)), h / 2), 5, 5);
+            dc.DrawEllipse(Brushes.White, new Pen(Fill, 1), new Point(Math.Max(5, Math.Min(w - 5, fw)), h / 2), 5, 5);
     }
 
     protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); InvalidateVisual(); }

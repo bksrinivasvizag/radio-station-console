@@ -554,7 +554,11 @@ public partial class MainWindow
                 }
                 else _log.LogSystem("Closing was cancelled at the exit code");
             }
-            finally { _exitPromptOpen = false; }
+            finally
+            {
+                _exitPromptOpen = false;
+                if (!_windowClosed) InstallNowDropped();
+            }
         });
     }
 

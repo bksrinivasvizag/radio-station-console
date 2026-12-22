@@ -27,6 +27,7 @@ public sealed class AutoProgramRunner
     private readonly ConditionalWeakTable<PlaylistItem, LogEntry> _queued = new();
     private bool _loading;
     private DateTime _retryAfter = DateTime.MinValue;
+    private DateTime? _dayBeforeEnd;
 
     public AutoProgramRunner(PlaylistController playlist, PlayerEngine engine, ProgramStore program, DayLogStore logs,
                              LibraryService lib, SynchronizationContext ui)
@@ -71,7 +72,12 @@ public sealed class AutoProgramRunner
     {
         var existing = fromHour > 0 ? _logs.Load(date) : null;
         var scheduler = new AutoScheduler(_lib, data, overlapSeconds: _engine.CrossfadeSeconds);
-        var log = scheduler.CreateDay(date, fromHour, existing);
+        // a log for a later day: what is still planned until then counts as well
+        var now = DateTime.Now;
+        var toPlay = new List<LogEntry>();
+        for (var d = now.Date; d < date.Date && (date.Date - d).TotalDays <= 31; d = d.AddDays(1))
+            if (_logs.Load(d) is { } earlier) toPlay.AddRange(earlier.Entries.Where(e => e.PlannedStart > now && e.PlannedStart < date.Date));
+        var log = scheduler.CreateDay(date, fromHour, existing, toPlay);
         _logs.Save(log);
         return log;
     }
@@ -190,10 +196,11 @@ public sealed class AutoProgramRunner
     }
 
     /// <summary>True when the entry follows a planned silence (a gap before it), so it should start at its own time.</summary>
-    private static bool IsTimed(DayLog log, int index)
+    private bool IsTimed(DayLog log, int index)
     {
-        // the first entry is timed when the log does not begin at midnight (nothing is scheduled before it)
-        if (index <= 0) return log.Entries.Count > 0 && (log.Entries[0].PlannedStart - log.Date).TotalSeconds > TimedGapSeconds;
+        if (index < 0) return false;            // (a track of the day before: it was queued in its own time)
+        // the first entry is timed when nothing is scheduled before it: the log does not begin at midnight, or the day before ended early
+        if (index == 0) return log.Entries.Count > 0 && (log.Entries[0].PlannedStart - (_dayBeforeEnd ?? log.Date)).TotalSeconds > TimedGapSeconds;
         var prev = log.Entries[index - 1];
         return (log.Entries[index].PlannedStart - prev.PlannedEnd).TotalSeconds > TimedGapSeconds;
     }
@@ -205,7 +212,7 @@ public sealed class AutoProgramRunner
         var first = _playlist.Items.FirstOrDefault(i => !i.IsPlayed && !i.IsMissing);
         if (first == null) return;
         if (_queued.TryGetValue(first, out var entry) && entry.PlannedStart > now.AddSeconds(EarlyToleranceSeconds)
-            && IsTimed(Log!, Math.Max(0, IndexOf(entry))))
+            && IsTimed(Log!, IndexOf(entry)))
             return;     // a planned gap: stay quiet until it is time
         _playlist.Play(first);
     }
@@ -244,6 +251,8 @@ public sealed class AutoProgramRunner
 
     private void Adopt(DayLog log, DateTime now, bool reposition)
     {
+        // rolling over: where the day before ended, so that its last hour ending early does not start this day before midnight
+        if (Log == null || Log.Date != log.Date) _dayBeforeEnd = !reposition && Log is { } prev ? prev.Entries.LastOrDefault()?.PlannedEnd ?? prev.Date : null;
         Log = log;
         // reposition: continue with the first entry that has not started yet; rolling over to a new day starts at its beginning
         NextIndex = reposition ? FirstEntryAtOrAfter(log, now) : 0;

@@ -131,7 +131,7 @@ public sealed class SchedulerService : IDisposable
             foreach (var ev in Events.ToList())
             {
                 if (!ev.Enabled) continue;
-                for (int d = -1; d <= 0; d++)
+                for (int d = -1; d <= 1; d++)             // (tomorrow: just after midnight the "fade before" begins today)
                 {
                     var day = now.Date.AddDays(d);
                     if (!ev.PlaysOn(day)) continue;
@@ -804,11 +804,11 @@ public sealed class SchedulerService : IDisposable
     {
         try
         {
-            if (!File.Exists(_file)) return;
-            var list = JsonSerializer.Deserialize<List<ScheduledEvent>>(File.ReadAllText(_file), Json);
+            var list = SafeFile.Load(_file, "The schedules", s => JsonSerializer.Deserialize<List<ScheduledEvent>>(s, Json));
+            if (list == null) return;
             Events.Clear();
             bool migrated = false;
-            foreach (var e in list ?? new())
+            foreach (var e in list)
             {
                 migrated |= e.Migrate();
                 e.Clean();
@@ -823,10 +823,7 @@ public sealed class SchedulerService : IDisposable
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            var tmp = _file + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(Events.ToList(), Json));
-            File.Move(tmp, _file, overwrite: true);
+            SafeFile.Write(_file, JsonSerializer.Serialize(Events.ToList(), Json));
         }
         catch { /* written again next time */ }
     }

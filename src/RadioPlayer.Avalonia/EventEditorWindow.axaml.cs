@@ -82,6 +82,7 @@ public partial class EventEditorWindow : Window
     private Button _restart = null!;
     private WrapPanel _chips = null!;
     private TextBox _at = null!, _until = null!;
+    private string _atAdded = "07:00:00";          // the time box as it was made, or as last added: another time in it is still to be added
     private readonly Dictionary<string, RadioButton> _repeat = new();
     private CalendarDatePicker _date = null!;
     private WrapPanel _dayRow = null!;
@@ -763,6 +764,7 @@ public partial class EventEditorWindow : Window
         _times.RemoveAll(x => x.Key == t.Key);
         _times.Add(t);
         Problem(null);
+        _atAdded = (_at.Text ?? "");
         _until.Text = "";
         RenderTimes();
         _at.Focus();
@@ -775,11 +777,14 @@ public partial class EventEditorWindow : Window
     {
         Problem(null);
         // a time typed but not added yet is taken
-        if (_times.Count == 0 && (_at.Text ?? "").Trim().Length > 0)
+        if ((_at.Text ?? "").Trim().Length > 0 && (_times.Count == 0 || (_at.Text ?? "") != _atAdded || (_until.Text ?? "").Trim().Length > 0))
         {
             var (t, err) = TimeEntry();
             if (t == null) { Problem(err); return; }
+            _times.RemoveAll(x => x.Key == t.Key);
             _times.Add(t);
+            _atAdded = (_at.Text ?? "");
+            _until.Text = "";
             RenderTimes();
         }
         var ev = Result;

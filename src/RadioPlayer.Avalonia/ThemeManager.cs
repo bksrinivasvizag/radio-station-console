@@ -59,6 +59,12 @@ public static class ThemeManager
         Set(res, "SearchOnBgBrush", light ? "#1FD62F3A" : "#26FF5C5C");
         Set(res, "ResetBrush", light ? "#B85A00" : "#FFA94D");
         Set(res, "ResetBgBrush", "#1AFFA94D");
+        // the jingle pads, and the words of the small pills (fade time, crossfade, silence, Stop at): darker on the light theme
+        Set(res, "PadBrush", light ? "#D9E4F5" : "#2A3A55");
+        Set(res, "PillFadeBrush", light ? "#7A5B00" : "#FFD43B");
+        Set(res, "PillCrossBrush", light ? "#006978" : "#4DD0E1");
+        Set(res, "PillGapBrush", light ? "#6334C9" : "#B197FC");
+        Set(res, "PillStopBrush", light ? "#B3261E" : "#FF8A8A");
 
         // ---- Fluent controls: the keys their templates read with DynamicResource
         res["SystemAccentColor"] = accent;

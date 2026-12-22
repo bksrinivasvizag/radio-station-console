@@ -140,10 +140,28 @@ public sealed class VisibilityManager
         return key;
     }
 
+    private readonly HashSet<Control> _notNeeded = new();
+
+    /// <summary>
+    /// A marked part that is only there now and then (a list with nothing in it is not shown): it shows when it is needed and the
+    /// user did not hide it.
+    /// </summary>
+    public void SetNeeded(Control element, bool needed)
+    {
+        if (needed) _notNeeded.Remove(element); else _notNeeded.Add(element);
+        foreach (var e in _entries)
+            if (ReferenceEquals(e.Element, element)) Show(e);
+    }
+
+    private void Show(Entry entry)
+    {
+        bool shown = !_vis.IsHidden(entry.Key) && !_notNeeded.Contains(entry.Element);
+        entry.Element.IsVisible = shown;
+    }
+
     public void Apply()
     {
-        foreach (var e in _entries)
-            e.Element.IsVisible = !_vis.IsHidden(e.Key);
+        foreach (var e in _entries) Show(e);
         foreach (var g in _grids.Values) ApplyColumns(g);
     }
 
@@ -197,6 +215,8 @@ public sealed class VisibilityManager
         // a column that shares the room never gets narrower than this: when the list is too narrow, a scroll bar appears under it instead
         foreach (var col in grid.Columns)
             if (col.Width.IsStar && col.MinWidth < StarMinWidth) col.MinWidth = StarMinWidth;
+            // the others keep their room too (a narrow list squeezed them to 20: no play mark, no start time, no length)
+            else if (col.Width.IsAbsolute && col.MinWidth < Math.Min(col.Width.Value, StarMinWidth)) col.MinWidth = Math.Min(col.Width.Value, StarMinWidth);
         foreach (var col in grid.Columns) info.Made.Add((col.Width, col.DisplayIndex));
         RestoreColumnLayout(info, grid);
         if (!hook) return;

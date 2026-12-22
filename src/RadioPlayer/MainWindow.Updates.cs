@@ -195,11 +195,15 @@ public partial class MainWindow
         _updateInstallNow = _updateFile;
         _log.LogAction($"Install now: version {info.VersionText}");
         Close();
-        if (!_windowClosed)
-        {
-            _updateInstallNow = null;
-            SetStatus($"Version {info.VersionText} was not installed: the player stayed open.");
-        }
+        if (!_windowClosed && !_exitPromptOpen) InstallNowDropped();      // (the exit lock asks for its code first: AskToExit)
+    }
+
+    /// <summary>The player was not closed after Install now: nothing is installed.</summary>
+    private void InstallNowDropped()
+    {
+        if (_updateInstallNow == null) return;
+        _updateInstallNow = null;
+        SetStatus($"Version {_update?.VersionText} was not installed: the player stayed open.");
     }
 
     private void UpdateNotes_Click(object sender, RoutedEventArgs e)

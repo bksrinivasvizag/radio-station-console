@@ -1031,6 +1031,7 @@ public partial class MainWindow
             dayRow.Visibility = sel == "days" ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        string startAdded = startBox.Text;          // (another start in the box than this one is still to be added)
         addTime.Click += (_, _) =>
         {
             var (e, err) = TimeEntry();
@@ -1038,6 +1039,7 @@ public partial class MainWindow
             Problem(null);
             times.RemoveAll(x => x.T == e.T);
             times.Add(e);
+            startAdded = startBox.Text;
             Render();
         };
         stopKind.SelectionChanged += (_, _) => Render();
@@ -1065,11 +1067,14 @@ public partial class MainWindow
         Window? dlg = null;
         var save = Ui.Button("Save", (_, _) =>
         {
-            if (times.Count == 0)           // (a time chosen but not added yet: it is taken)
+            if (times.Count == 0 || (startBox.Text.Trim().Length > 0 && startBox.Text != startAdded))      // (a time chosen but not added yet: it is taken)
             {
                 var (e, err) = TimeEntry();
                 if (e == null) { Problem(err); return; }
+                times.RemoveAll(x => x.T == e.T);
                 times.Add(e);
+                startAdded = startBox.Text;
+                Render();
             }
             string sel = repeatButtons.First(kv => kv.Value.IsChecked == true).Key;
             if (fileOwn.IsChecked == true && RecordingNames.CleanPart(fileBox.Text, 60).Length == 0) { fileBox.Focus(); Problem("File name: type the name the file starts with (or choose “Automatic”)."); return; }

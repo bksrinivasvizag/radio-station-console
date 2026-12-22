@@ -46,26 +46,32 @@ public static class Ui
     }
 
     public static TextBlock Text(string text, bool muted = false, double size = 13, bool bold = false, bool wrap = true)
-        => new()
+    {
+        var t = new TextBlock
         {
             Text = text,
             FontSize = size,
             FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
             TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            Foreground = muted ? Brush("MutedBrush") : Brush("TextBrush"),
             VerticalAlignment = VerticalAlignment.Center
         };
+        t.SetResourceReference(TextBlock.ForegroundProperty, muted ? "MutedBrush" : "TextBrush");      // (follows the colour theme)
+        return t;
+    }
 
     /// <summary>Small bold caption above a group of fields.</summary>
     public static TextBlock Caption(string text, double topMargin = 14)
-        => new()
+    {
+        var t = new TextBlock
         {
             Text = text.ToUpperInvariant(),
             FontSize = 11,
             FontWeight = FontWeights.Bold,
-            Foreground = Brush("MutedBrush"),
             Margin = new Thickness(0, topMargin, 0, 6)
         };
+        t.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        return t;
+    }
 
     public static Button Button(string text, RoutedEventHandler? click = null, bool primary = false, double minWidth = 0)
     {

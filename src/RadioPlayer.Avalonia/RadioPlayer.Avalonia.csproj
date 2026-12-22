@@ -16,9 +16,11 @@
     <Product>Radio Station Console</Product>
     <AssemblyTitle>Radio Station Console</AssemblyTitle>
     <Description>Radio station automation: library, clock scheduler, live assist, YouTube and remote control</Description>
-    <Version>1.1.2</Version>
+    <Version>1.1.3</Version>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <!-- (on Windows, only for looking at the window with real sound: Windows' sound cards are reached through COM) -->
+    <BuiltInComInteropSupport Condition="$([MSBuild]::IsOSPlatform('Windows'))">true</BuiltInComInteropSupport>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- the macOS bundle script packs the publish folder; keep native libraries next to the executable -->
     <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>

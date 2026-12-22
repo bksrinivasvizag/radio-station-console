@@ -61,13 +61,13 @@ public partial class MainWindow
             RemoteStatus.Text = _settings.RemoteAllowLan
                 ? $"On, port {_remote.Port}. Open this link on a phone connected to the same Wi-Fi. The first time, Windows may ask to allow network access: choose Private networks."
                 : $"On, port {_remote.Port}, for this PC only (other devices cannot connect).";
-            RemoteStatus.Foreground = (Brush)FindResource("MutedBrush");
+            RemoteStatus.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
             RemoteUrlBox.Text = _remote.BestUrl;
         }
         else
         {
             RemoteStatus.Text = "The remote control could not start: " + _remote.LastError;
-            RemoteStatus.Foreground = (Brush)FindResource("DangerBrush");
+            RemoteStatus.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
             RemoteUrlBox.Text = "";
         }
         UpdateRemoteButton();

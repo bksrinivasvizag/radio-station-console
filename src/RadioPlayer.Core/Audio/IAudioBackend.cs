@@ -23,6 +23,14 @@ public interface IAudioOutput : IDisposable
 {
 }
 
+/// <summary>An output that notices when its sound card goes away. It is silent from then on, until it is disposed and opened again.</summary>
+public interface ILosableOutput : IAudioOutput
+{
+    bool IsLost { get; }
+    /// <summary>The card went away (never because the output was disposed). On a worker thread, at most once.</summary>
+    event Action? Lost;
+}
+
 /// <summary>
 /// A decoded audio file as a stream of float samples (any sample rate and channel count; <see cref="TrackVoice"/> converts to stereo
 /// at the engine rate). Positions are in time so that every decoder, whatever it is built on, can be used the same way.

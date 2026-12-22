@@ -10,6 +10,13 @@ public sealed class MeterScale : FrameworkElement
 {
     private static readonly int[] Marks = { 0, -6, -12, -24, -48 };
 
+    public MeterScale()
+    {
+        // (it draws itself: again with the new colours when the theme changes)
+        Loaded += (_, _) => { ThemeManager.Changed -= InvalidateVisual; ThemeManager.Changed += InvalidateVisual; };
+        Unloaded += (_, _) => ThemeManager.Changed -= InvalidateVisual;
+    }
+
     protected override Size MeasureOverride(Size available) => new(20, 60);
 
     protected override void OnRender(DrawingContext dc)

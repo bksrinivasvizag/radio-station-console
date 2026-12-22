@@ -14,6 +14,9 @@ public sealed record ProcessRequest(string FileName, IReadOnlyList<string> Argum
     /// a download that is stuck (as BK Audio Player: 5 minutes). Null / zero = no limit.</summary>
     public TimeSpan? StallTimeout { get; init; }
 
+    /// <summary>While it answers true, saying nothing is not being stuck (a long sound being converted prints nothing).</summary>
+    public Func<bool>? QuietAllowed { get; init; }
+
     /// <summary>Called for every stdout line while the process runs (may be called from a thread-pool thread).</summary>
     public Action<string>? OnStdoutLine { get; init; }
 
@@ -126,6 +129,7 @@ public sealed class ProcessRunner : IProcessRunner
                     while (!linked.IsCancellationRequested)
                     {
                         await Task.Delay(TimeSpan.FromSeconds(5), linked.Token).ConfigureAwait(false);
+                        if (request.QuietAllowed?.Invoke() == true) { Interlocked.Exchange(ref lastLine, Environment.TickCount64); continue; }
                         if (Environment.TickCount64 - Interlocked.Read(ref lastLine) > stall.TotalMilliseconds) { stallCts.Cancel(); return; }
                     }
                 }

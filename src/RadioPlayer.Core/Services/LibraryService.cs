@@ -494,8 +494,21 @@ public sealed class LibraryService
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var only = options.OnlyFiles == null ? null : new HashSet<string>(options.OnlyFiles, StringComparer.OrdinalIgnoreCase);
             var categoryCache = new Dictionary<(string, TrackKind, int), int>();
-            var tx = c.BeginTransaction();
-            int batch = 0;
+            // Reading a song's tags is slow (a network drive), and a transaction locks the database for the songs going on air:
+            // so the songs are read first, and each batch is then written in one short go.
+            var read = new List<(string Root, string File, TrackInfo Info, long Mtime, bool IsNew)>();
+            void WriteBatch()
+            {
+                if (read.Count == 0) return;
+                using var tx = c.BeginTransaction();
+                foreach (var (root, file, info, mtime, isNew) in read)
+                {
+                    var categories = isNew ? ResolveCategories(c, tx, options, root, file, info, categoryCache) : new List<int>();
+                    Upsert(c, tx, info, mtime, options.Kind, categories, options.AutoPick, options.Bookmark);
+                }
+                tx.Commit();
+                read.Clear();
+            }
             foreach (var root in roots)
             {
                 foreach (var file in EnumerateAudio(root))
@@ -508,34 +521,36 @@ public sealed class LibraryService
                     if (!isNew && (old == mtime || options.SkipKnown)) continue;
 
                     progress?.Report(file);
-                    var info = TrackInfo.Read(file);
-                    var categories = isNew ? ResolveCategories(c, tx, options, root, file, info, categoryCache) : new List<int>();
-                    Upsert(c, tx, info, mtime, options.Kind, categories, options.AutoPick, options.Bookmark);
+                    read.Add((root, file, TrackInfo.Read(file), mtime, isNew));
                     changed++;
-                    if (++batch % 200 == 0)
-                    {
-                        tx.Commit();
-                        tx.Dispose();
-                        tx = c.BeginTransaction();
-                    }
+                    if (read.Count >= 200) WriteBatch();
                 }
             }
+            WriteBatch();
 
             // Remove entries that vanished, but only inside the scanned roots.
+            var gone = new List<string>();
             foreach (var path in known.Keys)
             {
                 if (seen.Contains(path)) continue;
                 if (!roots.Any(r => path.StartsWith(Path.EndsInDirectorySeparator(r) ? r : r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))) continue;
                 if (File.Exists(path)) continue;      // (skipped by the scan, e.g. a folder it could not list, but still there)
-                using var del = c.CreateCommand();
-                del.Transaction = tx;
-                del.CommandText = "DELETE FROM tracks WHERE path = $p";
-                del.Parameters.AddWithValue("$p", path);
-                del.ExecuteNonQuery();
-                changed++;
+                gone.Add(path);
             }
-            tx.Commit();
-            tx.Dispose();
+            if (gone.Count > 0)
+            {
+                using var tx = c.BeginTransaction();
+                foreach (var path in gone)
+                {
+                    using var del = c.CreateCommand();
+                    del.Transaction = tx;
+                    del.CommandText = "DELETE FROM tracks WHERE path = $p";
+                    del.Parameters.AddWithValue("$p", path);
+                    del.ExecuteNonQuery();
+                    changed++;
+                }
+                tx.Commit();
+            }
             return changed;
         }, ct);
     }
@@ -1005,6 +1020,15 @@ public sealed class LibraryService
             i.ExecuteNonQuery();
         }
         tx.Commit();
+    }
+
+    /// <summary>The longest "rest after playing" of any track, in hours (0: none has one).</summary>
+    public long LongestRestHours()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT COALESCE(MAX(rep_hours + 24 * rep_days), 0) FROM tracks";
+        return Convert.ToInt64(cmd.ExecuteScalar());
     }
 
     /// <summary>Everything that played in [from, to), oldest first, with the artist of each track.</summary>

@@ -196,7 +196,7 @@ public partial class MainWindow
     private void YtSetStatus(string text, bool error = false)
     {
         YtStatus.Text = text;
-        YtStatus.Foreground = (Brush)FindResource(error ? "DangerBrush" : "MutedBrush");
+        YtStatus.SetResourceReference(TextBlock.ForegroundProperty, error ? "DangerBrush" : "MutedBrush");
     }
 
     private CancellationToken YtBegin(string message)
@@ -614,14 +614,14 @@ public partial class MainWindow
 
     private static string Shorten(string s, int max = 48) => s.Length <= max ? s : s[..(max - 1)] + "…";
 
-    private void YtAdd_Click(object sender, RoutedEventArgs e) => YtAddSelected(next: false, saveOnly: false);
+    private void YtAdd_Click(object sender, RoutedEventArgs e) => YtAddSelected(next: _settings.YouTubeWhere == "next", saveOnly: false);
     private void YtPlayNext_Click(object sender, RoutedEventArgs e) => YtAddSelected(next: true, saveOnly: false);
     private void YtSaveOnly_Click(object sender, RoutedEventArgs e) => YtAddSelected(next: false, saveOnly: true);
 
     private void YtGrid_DoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) == null) return;
-        YtAddSelected(next: false, saveOnly: false);
+        YtAddSelected(next: _settings.YouTubeWhere == "next", saveOnly: false);
     }
 
     private void YtAddSelected(bool next, bool saveOnly)
@@ -709,7 +709,7 @@ public partial class MainWindow
         int running = _ytJobs.Count(j => !j.Finished && !j.Waiting), waiting = _ytJobs.Count(j => j.Waiting);
         int saved = _ytJobs.Count(j => j.Finished && j.State.StartsWith("Saved", StringComparison.Ordinal));
         int failed = _ytJobs.Count(j => j.Finished && j.State.StartsWith("Not saved", StringComparison.Ordinal));
-        YtJobsBox.Visibility = _ytJobs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _vis.SetNeeded(YtJobsBox, _ytJobs.Count > 0);        // (and only when Show / hide shows it)
         var parts = new List<string>();
         if (running + waiting > 0) parts.Add($"{running + waiting} in progress");
         if (saved > 0) parts.Add($"{saved} saved");

@@ -53,7 +53,8 @@ public sealed class AutoProgramWindow : Window
         tabs.Items.Add(new TabItem { Header = "Settings", Content = BuildSettingsTab() });
 
         var root = new DockPanel();
-        var bar = new Border { Padding = new Thickness(16, 6, 16, 8), BorderBrush = Ui.Brush("BorderBrush"), BorderThickness = new Thickness(0, 1, 0, 0), Child = _status };
+        var bar = new Border { Padding = new Thickness(16, 6, 16, 8), BorderThickness = new Thickness(0, 1, 0, 0), Child = _status };
+        bar.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
         DockPanel.SetDock(bar, Dock.Bottom);
         root.Children.Add(bar);
         root.Children.Add(tabs);
@@ -119,7 +120,7 @@ public sealed class AutoProgramWindow : Window
     private void Say(string text, bool error = false)
     {
         _status.Text = text;
-        _status.Foreground = Ui.Brush(error ? "DangerBrush" : "MutedBrush");
+        _status.SetResourceReference(TextBlock.ForegroundProperty, error ? "DangerBrush" : "MutedBrush");
     }
 
     private static Grid TwoColumns(double left, double gap = 12)
@@ -199,7 +200,7 @@ public sealed class AutoProgramWindow : Window
         Col("Title", nameof(Row.Title), 1.6, true);
         Col("Category", nameof(Row.Category), 0.9, true);
         Col("Clock", nameof(Row.Clock), 0.8, true);
-        Col("Length", nameof(Row.Length), 62);
+        Col("Length", nameof(Row.Length), 72);
         Col("Note", nameof(Row.Flag), 70);
 
         _creationList = new ListBox { FontFamily = new FontFamily("Consolas"), FontSize = 12 };
@@ -548,7 +549,7 @@ public sealed class AutoProgramWindow : Window
         _lineCard.Visibility = Visibility.Collapsed;
 
         _validation = Ui.Text("", size: 12);
-        _validation.Foreground = Ui.Brush("WarnBrush");
+        _validation.SetResourceReference(TextBlock.ForegroundProperty, "WarnBrush");
 
         _clockEditor = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
         _clockEditor.Children.Add(Ui.Row("Name", _clockName, 110));
@@ -949,7 +950,7 @@ public sealed class AutoProgramWindow : Window
         if (CurrentClock is not { } c) { _validation.Text = ""; return; }
         var problems = Data.Validate(c, CatLabel, id => _cats.Any(x => x.Id == id));
         _validation.Text = problems.Count == 0 ? "No problems found." : string.Join("\n", problems.Select(p => "• " + p));
-        _validation.Foreground = Ui.Brush(problems.Count == 0 ? "MutedBrush" : "WarnBrush");
+        _validation.SetResourceReference(TextBlock.ForegroundProperty, problems.Count == 0 ? "MutedBrush" : "WarnBrush");
     }
 
     private void RefreshClockList(Clock? select, bool keepEditor = false)
@@ -1119,7 +1120,7 @@ public sealed class AutoProgramWindow : Window
 
     // ===================================================================== tab 3: week
 
-    private StackPanel _palettePanel = null!;
+    private WrapPanel _palettePanel = null!;
     private Grid _weekGrid = null!;
     private Guid? _brush;
     private bool _painting;
@@ -1129,7 +1130,7 @@ public sealed class AutoProgramWindow : Window
 
     private UIElement BuildWeekTab()
     {
-        _palettePanel = new StackPanel { Orientation = Orientation.Horizontal };
+        _palettePanel = new WrapPanel();
         _weekGrid = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
         _weekGrid.PreviewMouseLeftButtonUp += (_, _) => EndPaint();
         _weekGrid.MouseLeave += (_, _) => { if (Mouse.LeftButton != MouseButtonState.Pressed) EndPaint(); };
@@ -1184,12 +1185,20 @@ public sealed class AutoProgramWindow : Window
         _palettePanel.Children.Clear();
         Button Brush(string text, Guid? id, string? color)
         {
-            var b = new Button { Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 0), Content = text, Tag = id };
+            var b = new Button { Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 6), Content = text, Tag = id };
             // the eraser follows the colour theme; clocks use their own colour with white text
-            b.Background = color == null ? Ui.Brush("Panel2Brush") : Hex(color);
-            b.Foreground = color == null ? Ui.Brush("TextBrush") : Brushes.White;
+            if (color == null)
+            {
+                b.SetResourceReference(Control.BackgroundProperty, "Panel2Brush");
+                b.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+            }
+            else
+            {
+                b.Background = Hex(color);
+                b.Foreground = Brushes.White;
+            }
             b.BorderThickness = new Thickness(_brush == id ? 3 : 1);
-            b.BorderBrush = _brush == id ? Ui.Brush("TextBrush") : Ui.Brush("BorderBrush");
+            b.SetResourceReference(Control.BorderBrushProperty, _brush == id ? "TextBrush" : "BorderBrush");
             b.Click += (_, _) => { _brush = id; RebuildWeek(); };
             return b;
         }
@@ -1207,14 +1216,16 @@ public sealed class AutoProgramWindow : Window
         for (int h = 0; h < 24; h++)
         {
             int hour = h;
-            var head = new TextBlock { Text = h.ToString("00"), FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Ui.Brush("MutedBrush"), Cursor = Cursors.Hand, ToolTip = "Paint this hour on every day" };
+            var head = new TextBlock { Text = h.ToString("00"), FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand, ToolTip = "Paint this hour on every day" };
+            head.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
             head.MouseLeftButtonDown += (_, _) => { for (int d = 0; d < 7; d++) Data.Schedule.Set(d, hour, _brush); EndPaint(); };
             InCell(_weekGrid, head, h + 1, 0);
         }
         for (int d = 0; d < 7; d++)
         {
             int day = d;
-            var name = new TextBlock { Text = DayNames[d], VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("MutedBrush"), Cursor = Cursors.Hand, ToolTip = "Paint the whole day" };
+            var name = new TextBlock { Text = DayNames[d], VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = "Paint the whole day" };
+            name.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
             name.MouseLeftButtonDown += (_, _) => { for (int h = 0; h < 24; h++) Data.Schedule.Set(day, h, _brush); EndPaint(); };
             InCell(_weekGrid, name, 0, d + 1);
             for (int h = 0; h < 24; h++)
@@ -1225,7 +1236,6 @@ public sealed class AutoProgramWindow : Window
                 {
                     Margin = new Thickness(1),
                     CornerRadius = new CornerRadius(3),
-                    Background = clock == null ? Ui.Brush("Panel2Brush") : Hex(clock.Color),
                     ToolTip = clock?.Name ?? "no clock",
                     Child = new TextBlock
                     {
@@ -1233,6 +1243,7 @@ public sealed class AutoProgramWindow : Window
                         FontSize = 10, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
                     }
                 };
+                Colour(cell, clock?.Color);
                 cell.MouseLeftButtonDown += (_, _) => { _painting = true; PaintCell(cell, day, hour); };
                 cell.MouseEnter += (_, _) => { if (_painting && Mouse.LeftButton == MouseButtonState.Pressed) PaintCell(cell, day, hour); };
                 InCell(_weekGrid, cell, h + 1, d + 1);
@@ -1240,11 +1251,18 @@ public sealed class AutoProgramWindow : Window
         }
     }
 
+    /// <summary>The clock's own colour, or (no clock) the panel colour of the theme.</summary>
+    private static void Colour(Border cell, string? color)
+    {
+        if (color == null) cell.SetResourceReference(Border.BackgroundProperty, "Panel2Brush");
+        else cell.Background = Hex(color);
+    }
+
     private void PaintCell(Border cell, int day, int hour)
     {
         Data.Schedule.Set(day, hour, _brush);
         var clock = Data.FindClock(_brush);
-        cell.Background = clock == null ? Ui.Brush("Panel2Brush") : Hex(clock.Color);
+        Colour(cell, clock?.Color);
         cell.ToolTip = clock?.Name ?? "no clock";
         ((TextBlock)cell.Child).Text = clock == null ? "" : Short(clock.Name);
     }

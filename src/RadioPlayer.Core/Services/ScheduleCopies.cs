@@ -182,7 +182,7 @@ public sealed class ScheduleCopies
     /// </summary>
     public Task<SyncResult> SyncAsync(Func<IReadOnlyList<ScheduledEvent>> events, bool announce = false)
     {
-        if (_syncing != null) { _again = true; return _syncing; }
+        if (_syncing is { IsCompleted: false }) { _again = true; return _syncing; }       // (one with nothing to do is over before it is noted below)
         _syncing = RunAsync(events, announce);
         return _syncing;
     }

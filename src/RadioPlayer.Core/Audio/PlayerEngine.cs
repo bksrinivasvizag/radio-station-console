@@ -126,7 +126,24 @@ public sealed class PlayerEngine : IDisposable
     public void StartOutput(string? deviceId, bool allowDefaultFallback = true)
     {
         StopOutput();
-        _out = AudioBackend.Current.OpenOutput(_top, deviceId, allowDefaultFallback);
+        var o = AudioBackend.Current.OpenOutput(_top, deviceId, allowDefaultFallback);
+        _out = o;
+        if (o is ILosableOutput l)
+        {
+            l.Lost += () => OnOutputLost(o);
+            if (l.IsLost) OnOutputLost(o);          // (it went between opening it and listening)
+        }
+    }
+
+    /// <summary>The sound card stopped by itself (unplugged, switched off, its driver restarted). Raised once per output, on a worker thread.</summary>
+    public event Action? OutputLost;
+
+    private IAudioOutput? _lostOut;
+
+    private void OnOutputLost(IAudioOutput o)
+    {
+        if (!ReferenceEquals(_out, o) || ReferenceEquals(Interlocked.Exchange(ref _lostOut, o), o)) return;
+        OutputLost?.Invoke();
     }
 
     public void StopOutput()
@@ -156,7 +173,12 @@ public sealed class PlayerEngine : IDisposable
             voice.SetSpeed(_speed);
             _current = voice;
             _nextRequested = false;
-            if (old != null && !old.Ended && fadeOutSeconds > 0)
+            if (old is { IsPaused: true })
+            {
+                // a paused track gives no sound, so a fade would never get to its end: it is let go at once
+                old.FadeTo(0f, TimeSpan.Zero, endWhenDone: true);
+            }
+            else if (old != null && !old.Ended && fadeOutSeconds > 0)
             {
                 var d = TimeSpan.FromSeconds(fadeOutSeconds);
                 old.FadeTo(0f, d, FadeShape.EqualPower, endWhenDone: true);
@@ -168,8 +190,10 @@ public sealed class PlayerEngine : IDisposable
             {
                 old.FadeTo(0f, TimeSpan.Zero, endWhenDone: true);
             }
-            _playMixer.AddMixerInput((ISampleProvider)voice);
         }
+        // Outside the lock: the sound card's thread holds the mixer's own lock when it asks for _sync (OnPlayInputEnded), so taking
+        // them here in the other order could stop both threads for good.
+        _playMixer.AddMixerInput((ISampleProvider)voice);
         if (old != null) TrackEnded?.Invoke(old, fadeOutSeconds > 0);
         TrackStarted?.Invoke(voice);
     }
@@ -296,10 +320,10 @@ public sealed class PlayerEngine : IDisposable
                 started = n;
                 _current = n;
                 _nextRequested = false;
-                _playMixer.AddMixerInput((ISampleProvider)n);
             }
         }
 
+        if (started != null) _playMixer.AddMixerInput((ISampleProvider)started);     // (outside the lock: see Play)
         if (needNext != null) NextNeeded?.Invoke(needNext);
         if (ended != null) TrackEnded?.Invoke(ended, true);
         if (started != null) TrackStarted?.Invoke(started);
@@ -323,7 +347,6 @@ public sealed class PlayerEngine : IDisposable
                     _next = null;
                     _current = n;
                     _nextRequested = false;
-                    _playMixer.AddMixerInput((ISampleProvider)n);
                 }
                 else
                 {
@@ -332,6 +355,7 @@ public sealed class PlayerEngine : IDisposable
             }
         }
 
+        if (n != null) _playMixer.AddMixerInput((ISampleProvider)n);
         if (wasCurrent)
         {
             TrackEnded?.Invoke(v, true);

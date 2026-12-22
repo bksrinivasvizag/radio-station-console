@@ -105,7 +105,7 @@ public partial class MainWindow
         foreach (Hot h in Enum.GetValues<Hot>()) UnregisterHotKey(_hotkeySource.Handle, (int)h);
         if (!_settings.GlobalShortcuts)
         {
-            GlobalKeysStatus.Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush");
+            GlobalKeysStatus.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
             return;
         }
 
@@ -119,7 +119,7 @@ public partial class MainWindow
         if (failed > 0)
         {
             GlobalKeysStatus.Text += $"\nNote: {failed} shortcut(s) could not be used because another program already uses them.";
-            GlobalKeysStatus.Foreground = (System.Windows.Media.Brush)FindResource("WarnBrush");
+            GlobalKeysStatus.SetResourceReference(TextBlock.ForegroundProperty, "WarnBrush");
         }
     }
 

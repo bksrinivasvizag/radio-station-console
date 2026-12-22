@@ -217,25 +217,16 @@ public sealed class AppSettings
 
     public static AppSettings Load()
     {
-        try
-        {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new AppSettings();
-        }
-        catch { /* corrupt file: fall back to defaults */ }
-        return new AppSettings();
+        return RadioPlayer.Core.Services.SafeFile.Load(FilePath, "The settings", s => JsonSerializer.Deserialize<AppSettings>(s, Json)) ?? new AppSettings();
     }
 
     public void Save()
     {
-        Directory.CreateDirectory(DataDir);
         // written whole to a side file first, then put in place: a save cut off half-way never leaves a broken settings file
         var text = JsonSerializer.Serialize(this, Json);
         lock (SaveLock)
         {
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, text);
-            File.Move(tmp, FilePath, overwrite: true);
+            RadioPlayer.Core.Services.SafeFile.Write(FilePath, text);
         }
     }
 }

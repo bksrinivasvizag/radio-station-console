@@ -99,7 +99,7 @@ public sealed class PlaylistController
             Items.Insert(index++, item);
             added.Add(item);
         }
-        _engine.SetNext(null);
+        DropNext();
         if (_engine.Current != null) PrepareNext(_engine.Current);
         RecalculateTimes();
         return added;
@@ -109,7 +109,7 @@ public sealed class PlaylistController
     public void RemoveScheduled(PlaylistItem item)
     {
         if (!Items.Remove(item)) return;
-        if (_engine.Next?.Tag == item) _engine.SetNext(null);
+        if (_engine.Next?.Tag == item) DropNext();
         if (_engine.Current != null) PrepareNext(_engine.Current);
         RecalculateTimes();
         ScheduledSongLeft?.Invoke(item);
@@ -308,7 +308,7 @@ public sealed class PlaylistController
         string count = kids.Count == 1 ? "1 song" : $"{kids.Count} songs";
         Notice?.Invoke($"“{folder.Title}”: {count}{(r.Secs > 0 ? $" ({ClockText(r.Secs)})" : "")}"
                        + (o.Rep == "round" ? $" · {r.Played} of {r.Total} played this round" : ""));
-        if (_engine.Next?.Tag is PlaylistItem n && !Items.Contains(n)) _engine.SetNext(null);
+        if (_engine.Next?.Tag is PlaylistItem n && !Items.Contains(n)) DropNext();
         RecalculateTimes();
         return kids;
     }
@@ -317,7 +317,7 @@ public sealed class PlaylistController
     private void DropFolderGroup(PlaylistItem folder, int group, PlaylistItem? keep = null)
     {
         foreach (var k in Items.Where(i => i.FromFolder == folder && i.FolderGroup == group && i != keep).ToList()) Items.Remove(k);
-        if (_engine.Next?.Tag is PlaylistItem n && !Items.Contains(n)) _engine.SetNext(null);
+        if (_engine.Next?.Tag is PlaylistItem n && !Items.Contains(n)) DropNext();
     }
 
     private static string ClockText(double seconds)
@@ -346,7 +346,7 @@ public sealed class PlaylistController
         {
             var it = Items[i];
             if (it.IsPlayed || it.IsMissing || it.PlayAt != null) continue;
-            double d = it.PlayLength.TotalSeconds;
+            double d = RealLength(it).TotalSeconds;
             total += Math.Max(0, d - Math.Min(cf, d / 3));
         }
         return total;
@@ -389,7 +389,7 @@ public sealed class PlaylistController
             added.Add(item);
         }
         // The track that was prepared as "next" is now stale.
-        _engine.SetNext(null);
+        DropNext();
         if (_engine.Current != null) PrepareNext(_engine.Current);
         RecalculateTimes();
         return added;
@@ -398,7 +398,11 @@ public sealed class PlaylistController
     public void Remove(IEnumerable<PlaylistItem> items)
     {
         foreach (var i in items.ToList()) Items.Remove(i);
-        if (_engine.Next?.Tag is PlaylistItem n && !Items.Contains(n)) _engine.SetNext(null);
+        if (_engine.Next?.Tag is PlaylistItem n && !Items.Contains(n))
+        {
+            DropNext();
+            if (_engine.Current is { } now) PrepareNext(now);       // (the one after it is lined up, so it still crossfades)
+        }
         RecalculateTimes();
     }
 
@@ -407,7 +411,7 @@ public sealed class PlaylistController
         _folderAttempt++;
         CancelGap();
         Items.Clear();
-        _engine.SetNext(null);
+        DropNext();
         RecalculateTimes();
     }
 
@@ -424,7 +428,7 @@ public sealed class PlaylistController
     /// </summary>
     public void RefreshNext()
     {
-        _engine.SetNext(null);
+        DropNext();
         if (_engine.Current != null) PrepareNext(_engine.Current);
         RecalculateTimes();
     }
@@ -440,7 +444,7 @@ public sealed class PlaylistController
     public void Shuffle()
     {
         ShuffleUnplayed();
-        _engine.SetNext(null);
+        DropNext();
         if (_engine.Current != null) PrepareNext(_engine.Current);
         RecalculateTimes();
     }
@@ -475,7 +479,7 @@ public sealed class PlaylistController
     {
         if (from < 0 || from >= Items.Count || to < 0 || to >= Items.Count || from == to) return;
         Items.Move(from, to);
-        _engine.SetNext(null);
+        DropNext();
         if (_engine.Current != null) PrepareNext(_engine.Current);
         RecalculateTimes();
     }
@@ -634,6 +638,7 @@ public sealed class PlaylistController
             {
                 var voice = _engine.OpenVoice(item.Path, item);
                 ApplyCut(voice, item);
+                DropNext();                        // (lined up to follow the song that is left now, not this one)
                 _engine.Play(voice, fadeSeconds ?? ManualFadeSeconds);
                 return;
             }
@@ -685,7 +690,7 @@ public sealed class PlaylistController
     public void Previous()
     {
         var cur = _engine.Current;
-        if (cur != null && cur.Position > TimeSpan.FromSeconds(3)) { _engine.Seek(TimeSpan.Zero); return; }
+        if (cur is { IsLive: false } && cur.Position > TimeSpan.FromSeconds(3)) { _engine.Seek(TimeSpan.Zero); return; }
         if (CurrentItem == null) return;
         int idx = Items.IndexOf(CurrentItem);
         // (a folder row is passed over: going back into it would choose new songs)
@@ -763,9 +768,20 @@ public sealed class PlaylistController
         return _settings.RepeatPlaylist ? Items.FirstOrDefault(Playable) : null;
     }
 
+    /// <summary>Counts what was lined up: a song still being opened for an earlier choice is not used any more.</summary>
+    private int _nextN;
+
+    /// <summary>What was lined up as next (or is being opened for it) no longer counts.</summary>
+    private void DropNext()
+    {
+        _nextN++;
+        _engine.SetNext(null);
+    }
+
     private void PrepareNext(TrackVoice current)
     {
         if (_engine.Current != current || _engine.Next != null) return;
+        int n = ++_nextN;
         // nothing follows straight on: stop after each song, stop after this one, or a silence between the songs
         if (_settings.StopAfterEach || StopAfterCurrent || _settings.GapSeconds > 0) return;
         var after = current.Tag as PlaylistItem;
@@ -788,14 +804,15 @@ public sealed class PlaylistController
                 {
                     candidate.IsMissing = true;
                     Error?.Invoke($"Cannot open {System.IO.Path.GetFileName(candidate.Path)}: {ex.Message}");
-                    if (_engine.Current == current) PrepareNext(current); // try the one after it
+                    if (_engine.Current == current && n == _nextN) PrepareNext(current); // try the one after it
                 }, null);
                 return;
             }
             _ui.Post(_ =>
             {
-                if (_engine.Current == current && _engine.Next == null) _engine.SetNext(voice);
-                else voice.Dispose();
+                if (_engine.Current == current && _engine.Next == null && n == _nextN && Items.Contains(candidate)) { _engine.SetNext(voice); return; }
+                voice.Dispose();
+                if (_engine.Current == current && n == _nextN) PrepareNext(current);      // (it was taken out of the list meanwhile)
             }, null);
         });
     }
@@ -893,7 +910,7 @@ public sealed class PlaylistController
         else if (!more && _settings.ClearAtEnd && Items.Count > 0)
         {
             Items.Clear();
-            _engine.SetNext(null);
+            DropNext();
             Notice?.Invoke("Playlist finished — the list was cleared.");
         }
         RecalculateTimes();
@@ -995,7 +1012,7 @@ public sealed class PlaylistController
                 continue;
             }
             item.EstimatedStart = cursor;
-            if (cursor is { } c) cursor = StartAfter(item, c + item.PlayLength, now);
+            if (cursor is { } c) cursor = StartAfter(item, c + RealLength(item), now);
         }
     }
 
@@ -1012,7 +1029,52 @@ public sealed class PlaylistController
         }
         double gap = _settings.GapSeconds;
         if (gap > 0) return end.AddSeconds(gap);
-        return end - TimeSpan.FromSeconds(Math.Min(_engine.CrossfadeSeconds, item.PlayLength.TotalSeconds / 3));
+        return end - TimeSpan.FromSeconds(Math.Min(_engine.CrossfadeSeconds, RealLength(item).TotalSeconds / 3));
+    }
+
+    /// <summary>How long a song takes by the clock: its part, at the speed the player plays at.</summary>
+    private TimeSpan RealLength(PlaylistItem item)
+        => _engine.Speed is var s && s > 0 && s != 1.0 ? item.PlayLength / s : item.PlayLength;
+
+    /// <summary>When the song on air ends (null: nothing plays, or it has no end, as a live stream).</summary>
+    public DateTime? CurrentEnds(DateTime now)
+        => CurrentItem != null && _engine.Current is { } v && v.Length > TimeSpan.Zero ? now + v.RealRemaining : null;
+
+    /// <summary>When the next song starts by itself (null: not known, or the player stops before it).</summary>
+    public DateTime? NextStarts(DateTime now)
+    {
+        if (GapUntil is { } gap && GapNext != null) return gap;
+        if (CurrentItem is not { } cur || CurrentEnds(now) is not { } end) return null;
+        var at = cur.WaitNext && !cur.StopAfter && !_settings.StopAfterEach ? WaitEnd(cur, end)?.Until ?? end : StartAfter(cur, end, now);
+        return at < now ? now : at;
+    }
+
+    /// <summary>
+    /// When each coming song plays, up to <paramref name="until"/>: the one on air first. Parts, silences, stops, set times and the
+    /// speed count (the times of <see cref="PlaylistItem.EstimatedStart"/>). Empty when the player is stopped.
+    /// </summary>
+    public IReadOnlyList<(DateTime Start, DateTime End, PlaylistItem Item)> Planned(DateTime now, DateTime until)
+    {
+        var list = new List<(DateTime, DateTime, PlaylistItem)>();
+        int first = 0;
+        if (CurrentItem is { } cur && _engine.Current is { } voice)
+        {
+            if (CurrentEnds(now) is not { } end) return list;
+            var played = voice.Position - TimeSpan.FromSeconds(cur.StartSeconds);
+            if (played < TimeSpan.Zero) played = voice.Position;
+            list.Add((now - played, end, cur));
+            first = Items.IndexOf(cur) + 1;
+        }
+        else if (GapUntil == null) return list;
+
+        RecalculateTimes();
+        for (int i = Math.Max(0, first); i < Items.Count; i++)
+        {
+            var it = Items[i];
+            if (it.IsPlayed || it.IsMissing || it.PlayLength <= TimeSpan.Zero) continue;
+            if (it.EstimatedStart is { } at && at < until) list.Add((at, at + RealLength(it), it));
+        }
+        return list;
     }
 
     public TimeSpan TotalDuration => TimeSpan.FromSeconds(Items.Sum(i => i.Duration.TotalSeconds));

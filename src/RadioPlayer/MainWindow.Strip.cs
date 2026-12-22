@@ -92,10 +92,7 @@ public partial class MainWindow
     /// <summary>Coming up next card, and the "ends at" time on the On air card.</summary>
     private void UpdateComingUp(DateTime now)
     {
-        var cur = _engine.Current;
-        TimeSpan? left = cur != null && cur.Length > TimeSpan.Zero ? cur.Length - cur.Position : null;
-        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-        string ends = left is { } l0 && _engine.HasTrack ? "ends " + now.Add(l0).ToString("HH:mm:ss") : "";
+        string ends = _engine.HasTrack && _playlist.CurrentEnds(now) is { } end ? "ends " + end.ToString("HH:mm:ss") : "";
         OnAirInfo.Text = ends.Length > 0 && _onAirFormat.Length > 0 ? ends + "  ·  " + _onAirFormat : ends;
 
         var next = _playlist.PeekNext();
@@ -111,12 +108,15 @@ public partial class MainWindow
         NextArtistText.Text = next.Artist;
         NextLengthText.Text = FormatTime(next.Duration);
         NextChips.Visibility = Visibility.Visible;
-        if (left is { } l && _engine.HasTrack)
+        if (_playlist.NextStarts(now) is { } at)          // (a fade, a silence, a part of the song and the speed all count)
         {
-            var until = l - TimeSpan.FromSeconds(_engine.CrossfadeSeconds);    // the next track starts while this one fades
-            if (until < TimeSpan.Zero) until = TimeSpan.Zero;
-            NextInText.Text = _engine.IsPaused ? "paused" : "in " + FormatTime(until);
-            NextStartText.Text = "starts " + now.Add(until).ToString("HH:mm:ss");
+            NextInText.Text = _engine.IsPaused ? "paused" : "in " + FormatTime(at - now);
+            NextStartText.Text = "starts " + at.ToString("HH:mm:ss");
+        }
+        else if (_engine.HasTrack)
+        {
+            NextInText.Text = "";
+            NextStartText.Text = "after this one";        // (a live stream: it has no end)
         }
         else
         {
@@ -150,30 +150,9 @@ public partial class MainWindow
     private IEnumerable<ScheduleOccurrence> SchedulesAhead(DateTime from, DateTime until)
         => _scheduler.Upcoming(from, until).Where(o => !o.Skipped && o.At > from);
 
-    /// <summary>
-    /// When each coming playlist track plays: the one on air first, then the tracks after it, each starting while the
-    /// one before fades. Nothing when the player is stopped.
-    /// </summary>
+    /// <summary>When each coming playlist track plays: the one on air first. Nothing when the player is stopped.</summary>
     private IEnumerable<(DateTime Start, DateTime End, PlaylistItem Item)> PlannedPlaylist(DateTime now, DateTime until)
-    {
-        var cur = _playlist.CurrentItem;
-        if (cur == null || _engine.Current is not { } voice || voice.Length <= TimeSpan.Zero) yield break;
-        var left = voice.Length - voice.Position;
-        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-        yield return (now - voice.Position, now + left, cur);
-
-        var fade = TimeSpan.FromSeconds(_engine.CrossfadeSeconds);
-        var t = now + left - fade;
-        var items = _playlist.Items;
-        for (int i = items.IndexOf(cur) + 1; i < items.Count && t < until; i++)
-        {
-            var item = items[i];
-            if (item.IsPlayed || item.IsMissing || item.Duration <= TimeSpan.Zero) continue;
-            yield return (t, t + item.Duration, item);
-            var step = item.Duration - fade;
-            t += step > TimeSpan.FromSeconds(1) ? step : TimeSpan.FromSeconds(1);
-        }
-    }
+        => _playlist.Planned(now, until);
 
     // =================================================================== next-hour strip under the player
 

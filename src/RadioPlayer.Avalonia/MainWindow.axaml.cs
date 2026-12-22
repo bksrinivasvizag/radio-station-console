@@ -17,6 +17,7 @@ public partial class MainWindow : Window
 {
     private readonly AppSettings _settings;
     private readonly PlayerEngine _engine;
+    private readonly OutputGuard _output;
     private readonly PlaylistController _playlist;
     private readonly LibraryService _library;
     private readonly SchedulerService _scheduler;
@@ -28,6 +29,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Dictionary<CartPad, TrackVoice> _padVoices = new();
     private IReadOnlyList<AudioDevice> _devices = Array.Empty<AudioDevice>();
+    private readonly DispatcherTimer _volumeSave = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _loadingSettings = true;
     private int _tick;
     private Point _dragStart;
@@ -51,6 +53,9 @@ public partial class MainWindow : Window
             DuckLevel = (float)_settings.DuckLevel,
             MasterVolume = (float)_settings.MasterVolume
         };
+        _output = new OutputGuard(_engine, ui);
+        _output.Lost += OnOutputLost;
+        _output.Back += OnOutputBack;
         _playlist = new PlaylistController(_engine, _settings, ui);
         _playlist.Folders = new FolderQueue(System.IO.Path.Combine(AppSettings.DataDir, "folder-rounds.json"));   // folders in the playlist (their rounds)
         _library = new LibraryService();
@@ -94,17 +99,15 @@ public partial class MainWindow : Window
         Closing += OnClosing;
         // WPF's PreviewKeyDown on the window: a tunnelling handler (it sees the keys before the focused control does)
         AddHandler(KeyDownEvent, Window_PreviewKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => _padKeysDown.Remove(e.Key), RoutingStrategies.Tunnel, handledEventsToo: true);
+        Deactivated += (_, _) => _padKeysDown.Clear();
     }
 
     // =================================================================== startup / shutdown
 
     private async void OnLoaded(object? sender, RoutedEventArgs e)
     {
-        // First entry = whatever Windows currently uses as its default output.
-        // MAC: the backend names it ("Mac default output" on a Mac, "Windows default output" on Windows)
-        _devices = new[] { new AudioDevice("", AudioBackend.Current.DefaultDeviceName) }.Concat(PlayerEngine.GetOutputDevices()).ToList();
-        DeviceCombo.ItemsSource = _devices;
-        DeviceCombo.SelectedItem = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? "")) ?? _devices[0];
+        FillDevices(_settings.OutputDeviceId ?? "");        // (a chosen card that is not connected stays chosen, and is reported)
         InitCueDevices();
         _loadingSettings = false;
         ApplyGlobalShortcuts();
@@ -124,7 +127,7 @@ public partial class MainWindow : Window
         UpdatePlaylistSummary();
         RefreshPlanned();
         RefreshAutoToday();
-        SetStatus("Ready.");
+        if (!_outputOnDefault && DeviceStatus.Text is null or "") SetStatus("Ready.");        // (a problem with the sound card stays on show)
 
         if (File.Exists(AutosavePath))
         {
@@ -133,6 +136,7 @@ public partial class MainWindow : Window
         }
         _log.LogSystem($"{_settings.DisplayName} started");
         StartUnattended();
+        ShowFileNotices(window: true);
     }
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
@@ -183,43 +187,86 @@ public partial class MainWindow : Window
         _remote?.Dispose();
         _remoteHost?.Dispose();
         _cue?.Dispose();
+        _output.Dispose();
         _engine.Dispose();
     }
 
+    /// <summary>The chosen card is not connected: the sound goes to the system's default one meanwhile.</summary>
+    private bool _outputOnDefault;
+
+    private static bool NotConnected(AudioDevice? d) => d != null && d.Name.StartsWith("(not connected)", StringComparison.Ordinal);
+
     private void StartOutput()
     {
+        var card = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? ""));
+        _outputOnDefault = NotConnected(card);
         try
         {
-            _engine.StartOutput(_settings.OutputDeviceId);
-            var name = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? ""))?.Name ?? AudioBackend.Current.DefaultDeviceName;
-            OutputText.Text = "Output: " + name;
-            DeviceStatus.Text = "";
+            _output.Start(_outputOnDefault ? null : _settings.OutputDeviceId);
+            ShowOutput(_outputOnDefault ? "the default output (the chosen card is not connected)" : card?.Name ?? AudioBackend.Current.DefaultDeviceName);
+            if (_outputOnDefault)
+            {
+                const string note = "The chosen sound card is not connected: the sound goes to the default output. Connect it, then press the refresh button beside “Sound output”.";
+                DeviceStatus.Text = note;
+                SetStatus(note, true);
+                _log.LogSystem(note);
+            }
         }
         catch (Exception ex)
         {
-            OutputText.Text = "No audio output";
+            ShowOutput(null, "No audio output");
             DeviceStatus.Text = "Could not open this sound card: " + ex.Message;
             SetStatus("Could not open the sound card: " + ex.Message, true);
         }
     }
 
+    /// <summary>The output's name at the foot of the window, or (<paramref name="name"/> null) in red what is wrong with it.</summary>
+    private void ShowOutput(string? name, string problem = "")
+    {
+        OutputText.Text = name != null ? "Output: " + name : problem;
+        OutputText.SetResourceReference(TextBlock.ForegroundProperty, name == null ? "DangerBrush" : _outputOnDefault ? "WarnBrush" : "MutedBrush");
+        if (name != null) DeviceStatus.Text = "";
+    }
+
+    /// <summary>The on-air card went away (unplugged, switched off): said in red until it is back; the song waits where it was.</summary>
+    private void OnOutputLost()
+    {
+        if (_shuttingDown) return;
+        const string text = "The sound card went away: nothing is heard on air. The player tries it again every few seconds — connect it, or choose another card under “Sound output”.";
+        ShowOutput(null, "NO SOUND: the sound card went away — trying it again…");
+        DeviceStatus.Text = text;
+        SetStatus(text, true);
+        _log.LogSystem(text);
+    }
+
+    private void OnOutputBack()
+    {
+        if (_shuttingDown) return;
+        var card = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? ""));
+        ShowOutput(_outputOnDefault ? "the default output (the chosen card is not connected)" : card?.Name ?? AudioBackend.Current.DefaultDeviceName);
+        SetStatus("The sound card is back: the sound goes on.");
+        _log.LogSystem("The sound card is back: the sound goes on");
+    }
+
+    /// <summary>One of the player's own files could not be read (settings, schedules, clocks, pads): the user is told, once.</summary>
+    private void ShowFileNotices(bool window)
+    {
+        var notes = SafeFile.TakeNotices();
+        if (notes.Count == 0) return;
+        foreach (var n in notes) _log.LogSystem(n);
+        SetStatus(string.Join(" ", notes), true);
+        if (window) Dispatcher.UIThread.Post(() => Ui.Warn(this, string.Join("\n\n", notes)));
+    }
+
     /// <summary>
-    /// The Mac backend's word that a sound card in use went away (on a thread-pool thread; "" = the default output). Its output is
-    /// silent from then on, as on Windows: the same words are shown as when a card cannot be opened. (The pre-listen card never
-    /// falls back to the default output, so "" is always the on-air output.)
+    /// The Mac backend's word that a sound card in use went away (on a thread-pool thread): here only for the pre-listen card
+    /// (the on-air one: <see cref="_output"/>).
     /// </summary>
     private void OnOutputDeviceLost(string id) => Dispatcher.UIThread.Post(() =>
     {
         if (_shuttingDown) return;
-        string why = AudioDeviceUnavailableException.DefaultMessage;
         if (id.Length > 0 && string.Equals(id, _settings.CueDeviceId, StringComparison.OrdinalIgnoreCase))
-            SetStatus("The pre-listen sound card is not available: " + why, true);
-        if (id.Length == 0 || string.Equals(id, _settings.OutputDeviceId ?? "", StringComparison.OrdinalIgnoreCase))
-        {
-            OutputText.Text = "No audio output";
-            DeviceStatus.Text = "Could not open this sound card: " + why;
-            SetStatus("Could not open the sound card: " + why, true);
-        }
+            SetStatus("The pre-listen sound card is not available: " + AudioDeviceUnavailableException.DefaultMessage, true);
     });
 
     // =================================================================== wiring
@@ -266,6 +313,13 @@ public partial class MainWindow : Window
             if (cur != null && cur.PlayLength > TimeSpan.Zero) _engine.Seek(TimeSpan.FromSeconds(cur.PlayLength.TotalSeconds * v));
         };
         VolumeBar.ValueChanged += _ => ClearMute();     // sets the engine volume and the text; moving the slider also unmutes
+        _volumeSave.Tick += (_, _) =>
+        {
+            _volumeSave.Stop();
+            if (_loadingSettings || _shuttingDown) return;
+            _settings.MasterVolume = VolumeBar.Value;      // (kept even if the computer stops without closing the player)
+            try { _settings.Save(); } catch { /* kept at the next save */ }
+        };
         CrossfadeBar.ValueChanged += v =>
         {
             _engine.CrossfadeSeconds = Math.Round(v * 12 * 2) / 2;   // 0–12 s in 0.5 s steps
@@ -292,6 +346,7 @@ public partial class MainWindow : Window
         PlaylistGrid.AddHandler(KeyDownEvent, Playlist_KeyDown, RoutingStrategies.Tunnel);
         LibraryGrid.AddHandler(PointerPressedEvent, Library_MouseDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         LibraryGrid.AddHandler(PointerMovedEvent, Library_MouseMove, RoutingStrategies.Tunnel, handledEventsToo: true);
+        LibraryGrid.AddHandler(PointerReleasedEvent, Library_MouseUp, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     private void LoadSettingsIntoUi()
@@ -354,7 +409,7 @@ public partial class MainWindow : Window
             OnAirRemaining.Text = "−" + DeckTime(len - pos);
             OnAirLength.Text = DeckTime(len);
             if (!SeekBar.IsScrubbing) ShowPlayerTimes(pos, len);
-            SetOnAirState(_engine.IsPaused ? "PAUSED" : "ON AIR", _engine.IsPaused ? "WarnBrush" : "DangerBrush");
+            SetOnAirState(_output.IsLost ? "NO SOUND" : _engine.IsPaused ? "PAUSED" : "ON AIR", _engine.IsPaused ? "WarnBrush" : "DangerBrush");
             PlayIcon.Kind = _engine.IsPlaying ? "pause" : "play";
         }
 
@@ -364,6 +419,7 @@ public partial class MainWindow : Window
         if (_tick % 12 == 0) RefreshStrip(now);                  // about every second
         if (_tick % 60 == 0)                                     // about every 5 s
         {
+            ShowFileNotices(window: false);
             _playlist.RecalculateTimes();
             RefreshNextHour();
             RefreshTimeline();
@@ -428,7 +484,7 @@ public partial class MainWindow : Window
     private void SetStatus(string message, bool error = false)
     {
         StatusText.Text = $"{DateTime.Now:HH:mm:ss}  {message}";
-        StatusText.Foreground = Ui.Brush(error ? "DangerBrush" : "MutedBrush");
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, error ? "DangerBrush" : "MutedBrush");
     }
 
     private void UpdatePlaylistSummary()
@@ -684,6 +740,25 @@ public partial class MainWindow : Window
         if (e.Route != RoutingStrategies.Tunnel) return;          // (wired as a tunnelling handler: WireGridPointers)
         _dragCandidate = e.GetCurrentPoint(LibraryGrid).Properties.IsLeftButtonPressed && FindAncestor<DataGridRow>(e.Source) != null;
         _dragStart = e.GetPosition(this);
+        // a press on a song of a selection of several keeps the selection, so all of them can be dragged together
+        // (a click without dragging then selects only that song, as in the playlist)
+        _libPressedSelected = null;
+        if (_dragCandidate && e.ClickCount == 1 && e.KeyModifiers == KeyModifiers.None && LibraryGrid.SelectedItems.Count > 1
+            && FindAncestor<DataGridRow>(e.Source)?.DataContext is TrackInfo track && LibraryGrid.SelectedItems.Contains(track))
+        {
+            _libPressedSelected = track;
+            LibraryGrid.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private TrackInfo? _libPressedSelected;
+
+    private void Library_MouseUp(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_libPressedSelected is { } track) LibraryGrid.SelectedItem = track;
+        _libPressedSelected = null;
+        _dragCandidate = false;
     }
 
     private async void Library_MouseMove(object? sender, PointerEventArgs e)
@@ -693,6 +768,7 @@ public partial class MainWindow : Window
         var d = e.GetPosition(this) - _dragStart;
         if (Math.Abs(d.X) < DragDistance && Math.Abs(d.Y) < DragDistance) return;
         _dragCandidate = false;
+        _libPressedSelected = null;
         var paths = SelectedLibraryPaths().ToArray();
         if (paths.Length == 0) return;
         await DragPaths(e, paths, LibrarySource());
@@ -751,16 +827,24 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object? sender, KeyEventArgs e)
     {
+        // MAC: F1–F12 reach the app when the Mac's keyboard setting "Use F1, F2, etc. keys as standard function keys" is on, or with Fn
+        // (also while typing in a box: a text box has no use for them; a key held down plays its pad once)
+        if (e.Key is >= Key.F1 and <= Key.F12 && (e.KeyModifiers & ~KeyModifiers.Shift) == KeyModifiers.None)
+        {
+            int index = (e.Key - Key.F1) + (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 12 : 0);
+            if (index < _cart.Pads.Count)
+            {
+                if (_padKeysDown.Add(e.Key)) TriggerPad(_cart.Pads[index]);
+                e.Handled = true;
+            }
+            return;
+        }
         if (FocusManager?.GetFocusedElement() is TextBox) return;
         // Ctrl+V (Cmd+V on a Mac) with YouTube links copied: the YouTube tab reads them (as BK Audio Player's "Add from YouTube")
         if (e.Key == Key.V && e.KeyModifiers == Ui.CmdKey && YtPasteFromClipboard()) { e.Handled = true; return; }
-        // MAC: F1–F12 reach the app when the Mac's keyboard setting "Use F1, F2, etc. keys as standard function keys" is on, or with Fn
-        if (e.Key is >= Key.F1 and <= Key.F12)
-        {
-            int index = (e.Key - Key.F1) + (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 12 : 0);
-            if (index < _cart.Pads.Count) { TriggerPad(_cart.Pads[index]); e.Handled = true; }
-        }
     }
+
+    private readonly HashSet<Key> _padKeysDown = new();      // (Avalonia does not say when a key repeats)
 
     // =================================================================== settings
 

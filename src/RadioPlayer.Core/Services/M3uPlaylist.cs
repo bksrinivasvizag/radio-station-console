@@ -15,6 +15,8 @@ public static class M3uPlaylist
             if (line.Length == 0 || line.StartsWith('#')) continue;
             if (line.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) { result.Add(line); continue; }    // a YouTube live link
             if (Models.FolderLine.IsLine(line)) { result.Add(line); continue; }                                     // a folder that plays some songs in turn
+            // a playlist written on Windows: on a Mac "\" is not a folder mark but part of a name ("sub\song.mp3" was never found)
+            if (Path.DirectorySeparatorChar == '/' && line.Contains('\\') && !File.Exists(Path.Combine(dir, line))) line = line.Replace('\\', '/');
             var path = Path.IsPathRooted(line) ? line : Path.GetFullPath(Path.Combine(dir, line));
             result.Add(path);
         }

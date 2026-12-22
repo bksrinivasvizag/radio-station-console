@@ -65,14 +65,16 @@ public sealed class AutoScheduler
     /// With <paramref name="keepBefore"/> the tracks of that earlier log that start before <paramref name="fromHour"/> are kept
     /// (and count for repetition and separation), so a day can be re-created from the current hour on.
     /// </summary>
-    public DayLog CreateDay(DateTime date, int fromHour = 0, DayLog? keepBefore = null)
+    /// <param name="stillToPlay">Tracks of the days before that are planned but have not played yet (tomorrow's log made today): they
+    /// count for repetition and separation as if they had.</param>
+    public DayLog CreateDay(DateTime date, int fromHour = 0, DayLog? keepBefore = null, IEnumerable<LogEntry>? stillToPlay = null)
     {
         date = date.Date;
         fromHour = Math.Clamp(fromHour, 0, 23);
         var s = _program.Settings;
         var log = new DayLog { Date = date, CreatedAt = DateTime.Now };
         var run = new Run { Log = log, S = s };
-        Prepare(run, date);
+        Prepare(run, date, stillToPlay);
 
         DateTime cursor = date.AddHours(fromHour);
         if (keepBefore != null && fromHour > 0)
@@ -135,7 +137,7 @@ public sealed class AutoScheduler
 
     // ================================================================== preparation
 
-    private void Prepare(Run run, DateTime date)
+    private void Prepare(Run run, DateTime date, IEnumerable<LogEntry>? stillToPlay = null)
     {
         var s = run.S;
         foreach (var c in _lib.GetCategories())
@@ -145,12 +147,19 @@ public sealed class AutoScheduler
         }
         run.CatsByPath = _lib.GetAllCategorySets();
 
-        // history: far enough back to cover next-day separation and the artist window at midnight
-        var from = date.AddDays(-(s.NextDaySeparationDays + 1));
+        // history: far enough back to cover next-day separation, the artist window at midnight, the automatic rest (up to 48 hours)
+        // and the longest rest a track asks for ("7 days")
+        long restDays = Math.Min((_lib.LongestRestHours() + 23) / 24, 3660);
+        var from = date.AddDays(-Math.Max(Math.Max(s.NextDaySeparationDays, 2), restDays) - 1);
         foreach (var p in _lib.GetPlays(from, date.AddDays(1)))
         {
             Add(run.HistByPath, p.Path, p.PlayedAt);
             if (!string.IsNullOrEmpty(p.Artist)) Add(run.HistByArtist, p.Artist, p.PlayedAt);
+        }
+        foreach (var e in (stillToPlay ?? Enumerable.Empty<LogEntry>()).OrderBy(e => e.PlannedStart))
+        {
+            Add(run.HistByPath, e.Path, e.PlannedStart);
+            if (!string.IsNullOrEmpty(e.Artist)) Add(run.HistByArtist, e.Artist, e.PlannedStart);
         }
         run.Links = _lib.GetAllLinks();
 

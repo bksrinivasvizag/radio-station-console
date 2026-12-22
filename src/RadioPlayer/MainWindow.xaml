@@ -495,7 +495,7 @@
             </Setter>
             <Style.Triggers>
                 <Trigger Property="Tag" Value="def">
-                    <Setter Property="Foreground" Value="#FFD43B"/>
+                    <Setter Property="Foreground" Value="{DynamicResource PillFadeBrush}"/>
                     <Setter Property="Background" Value="#24F5C400"/>
                     <Setter Property="BorderBrush" Value="#73F5C400"/>
                 </Trigger>
@@ -509,7 +509,7 @@
             <Setter Property="FontFamily" Value="Consolas"/>
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="#4DD0E1"/>
+            <Setter Property="Foreground" Value="{DynamicResource PillCrossBrush}"/>
             <Setter Property="Background" Value="#244DD0E1"/>
             <Setter Property="BorderBrush" Value="#804DD0E1"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -533,7 +533,7 @@
             </Setter>
             <Style.Triggers>
                 <Trigger Property="Tag" Value="gap">
-                    <Setter Property="Foreground" Value="#B197FC"/>
+                    <Setter Property="Foreground" Value="{DynamicResource PillGapBrush}"/>
                     <Setter Property="Background" Value="#24B197FC"/>
                     <Setter Property="BorderBrush" Value="#80B197FC"/>
                 </Trigger>
@@ -569,7 +569,7 @@
                     <Setter Property="Padding" Value="6,0,8,0"/>
                     <Setter Property="FontFamily" Value="Consolas"/>
                     <Setter Property="FontWeight" Value="SemiBold"/>
-                    <Setter Property="Foreground" Value="#FF8A8A"/>
+                    <Setter Property="Foreground" Value="{DynamicResource PillStopBrush}"/>
                     <Setter Property="Background" Value="#21FF5B5B"/>
                     <Setter Property="BorderBrush" Value="#80FF5B5B"/>
                 </Trigger>
@@ -808,7 +808,7 @@
             <!-- on air, as a player deck: the state (a dot and ON AIR) and where the song came from, the title, the artist with the end
                  time and file type, the time played big on the right with the time left under it, and the song's waveform in a box between
                  the time played and the song's length, with a line where the song is now -->
-            <Grid x:Name="OnAirCard" Grid.Column="4">
+            <Grid x:Name="OnAirCard" Grid.Column="4" c:Vis.Option="Now playing|On air card">
                 <Border CornerRadius="10" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"/>
                 <Grid Margin="14,8,14,9">
                     <Grid.RowDefinitions>
@@ -1148,7 +1148,7 @@
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding IsCurrent}" Value="True">
                                             <Setter Property="Background" Value="{DynamicResource OnAirRowBrush}"/>
-                                            <Setter Property="Foreground" Value="White"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                                             <Setter Property="FontWeight" Value="SemiBold"/>
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -1685,7 +1685,7 @@
                                     </Button.ContextMenu>
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                            <Setter Property="Background" Value="#2A3A55"/>
+                                            <Setter Property="Background" Value="{DynamicResource PadBrush}"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsEmpty}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
@@ -1834,10 +1834,10 @@
                 <TextBlock x:Name="ScheduleEmpty" Grid.Row="1" Style="{StaticResource Help}" Margin="12,36,12,0" VerticalAlignment="Top" Visibility="Collapsed"
                            Text="No schedules yet. A schedule plays songs at set times — chosen songs, or some songs of a folder in turn — every day, on chosen days or on one date. Press “Add schedule…”."/>
                 <WrapPanel Grid.Row="2" Margin="0,8,0,0">
-                    <Button Content="Add schedule…" Style="{StaticResource PrimaryButton}" Click="ScheduleAdd_Click" Margin="0,0,6,6" Padding="12,5"/>
-                    <Button Content="Edit…" Style="{StaticResource SmallButton}" Click="ScheduleEdit_Click" Margin="0,0,6,6"/>
-                    <Button Content="Delete" Style="{StaticResource SmallButton}" Click="ScheduleDelete_Click" Margin="0,0,6,6"/>
-                    <Button Content="Play now" Style="{StaticResource SmallButton}" Click="ScheduleRun_Click" Margin="0,0,6,6"
+                    <Button Content="Add schedule…" Style="{StaticResource PrimaryButton}" Click="ScheduleAdd_Click" Margin="0,0,6,6" Padding="12,5" c:Vis.Option="Scheduler|Add schedule button"/>
+                    <Button Content="Edit…" Style="{StaticResource SmallButton}" Click="ScheduleEdit_Click" Margin="0,0,6,6" c:Vis.Option="Scheduler|Edit button"/>
+                    <Button Content="Delete" Style="{StaticResource SmallButton}" Click="ScheduleDelete_Click" Margin="0,0,6,6" c:Vis.Option="Scheduler|Delete button"/>
+                    <Button Content="Play now" Style="{StaticResource SmallButton}" Click="ScheduleRun_Click" Margin="0,0,6,6" c:Vis.Option="Scheduler|Play now button"
                             ToolTip="Play the selected schedule now, to try it (a folder's songs are not counted)"/>
                     <Button Style="{StaticResource SmallButton}" Click="SchedHistory_Click" Margin="0,0,6,6"
                             ToolTip="The schedule log: what each schedule played, when, and what was skipped" c:Vis.Option="Scheduler|History button">
@@ -1901,7 +1901,7 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <DockPanel Margin="2,0,0,6">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" c:Vis.Option="Timeline|1 h, 2 h and Today buttons">
                         <Button x:Name="Timeline1h" Content="1 h" Style="{StaticResource BoxTab}" Padding="8,3" Click="TimelineRange_Click" Tag=""/>
                         <Button x:Name="Timeline2h" Content="2 h" Style="{StaticResource BoxTab}" Padding="8,3" Click="TimelineRange_Click" Tag="active"/>
                         <Button x:Name="TimelineDay" Content="Today" Style="{StaticResource BoxTab}" Padding="8,3" Click="TimelineRange_Click" Tag=""/>
@@ -2004,8 +2004,8 @@
                     </DataGrid.Columns>
                 </DataGrid>
                 <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button Content="Open log folder" Style="{StaticResource SmallButton}" Click="OpenLogs_Click"/>
-                    <Button Content="Open this log file" Style="{StaticResource SmallButton}" Click="OpenLogFile_Click" Margin="6,0,0,0"
+                    <Button Content="Open log folder" Style="{StaticResource SmallButton}" Click="OpenLogs_Click" c:Vis.Option="Log|Open log folder button"/>
+                    <Button Content="Open this log file" Style="{StaticResource SmallButton}" Click="OpenLogFile_Click" Margin="6,0,0,0" c:Vis.Option="Log|Open this log file button"
                             ToolTip="Opens the file of the log shown here (a .csv file: Excel opens it)"/>
                     <Button Content="Save as report…" Style="{StaticResource SmallButton}" Click="LogReport_Click" Margin="6,0,0,0"
                             ToolTip="The log shown here as a page with your station's logo and name: it opens in the browser, to print or save as a PDF"
@@ -2150,7 +2150,7 @@
                     </WrapPanel>
                     <DataGrid x:Name="LibraryGrid" Grid.Row="2" SelectionMode="Extended" BorderThickness="0"
                               MouseDoubleClick="Library_DoubleClick" ContextMenuOpening="LibraryMenu_Opening"
-                              PreviewMouseLeftButtonDown="Library_MouseDown" PreviewMouseMove="Library_MouseMove">
+                              PreviewMouseLeftButtonDown="Library_MouseDown" PreviewMouseLeftButtonUp="Library_MouseUp" PreviewMouseMove="Library_MouseMove">
                         <DataGrid.RowStyle>
                             <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
                                 <Style.Triggers>

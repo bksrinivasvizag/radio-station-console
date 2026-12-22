@@ -264,8 +264,9 @@ public static class LibraryDialogs
         rep.Children.Add(rd); rep.Children.Add(CategoryUi.Text("  days", muted: true));
         void Tick(CheckBox on, SelectingItemsControl field) => field.SelectionChanged += (_, _) => on.IsChecked = true;
         Tick(kindOn, kindBox); Tick(enOn, en); Tick(autoOn, auto); Tick(bmOn, bm);
-        rh.TextChanged += (_, _) => repOn.IsChecked = true;
-        rd.TextChanged += (_, _) => repOn.IsChecked = true;
+        // (Avalonia also says "changed" once for the first text, after the window is up: only another text counts)
+        rh.TextChanged += (_, _) => { if (rh.Text != "0") repOn.IsChecked = true; };
+        rd.TextChanged += (_, _) => { if (rd.Text != "0") repOn.IsChecked = true; };
 
         var form = new StackPanel { Margin = new Thickness(18) };
         form.Children.Add(CategoryUi.Text($"Change {count:N0} selected track{(count == 1 ? "" : "s")}. Only the ticked items are changed.", muted: true));

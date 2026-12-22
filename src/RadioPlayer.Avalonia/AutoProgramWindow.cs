@@ -205,7 +205,7 @@ public sealed class AutoProgramWindow : Window
             => _entryGrid.Columns.Add(new DataGridTextColumn
             {
                 Header = header,
-                Binding = new Binding(path),
+                Binding = new Binding(path, BindingMode.OneWay),
                 Width = star ? new DataGridLength(width, DataGridLengthUnitType.Star) : new DataGridLength(width)
             });
         Col("Time", nameof(Row.Time), 78);
@@ -213,7 +213,7 @@ public sealed class AutoProgramWindow : Window
         Col("Title", nameof(Row.Title), 1.6, true);
         Col("Category", nameof(Row.Category), 0.9, true);
         Col("Clock", nameof(Row.Clock), 0.8, true);
-        Col("Length", nameof(Row.Length), 62);
+        Col("Length", nameof(Row.Length), 72);
         Col("Note", nameof(Row.Flag), 70);
 
         // MAC: Consolas is a Windows font; Menlo is the Mac's fixed-width font
@@ -1147,7 +1147,7 @@ public sealed class AutoProgramWindow : Window
 
     // ===================================================================== tab 3: week
 
-    private StackPanel _palettePanel = null!;
+    private WrapPanel _palettePanel = null!;
     private Grid _weekGrid = null!;
     private Guid? _brush;
     private bool _painting;
@@ -1160,7 +1160,7 @@ public sealed class AutoProgramWindow : Window
 
     private Control BuildWeekTab()
     {
-        _palettePanel = new StackPanel { Orientation = Orientation.Horizontal };
+        _palettePanel = new WrapPanel();
         // (a see-through background: the 1-pixel gaps between the cells belong to the grid, so the pointer does not leave it there)
         _weekGrid = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0), Background = Brushes.Transparent };
         // painting by click and drag: the grid holds the pointer while the button is down and finds the cell under it

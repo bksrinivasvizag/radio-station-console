@@ -16,7 +16,7 @@ namespace RadioPlayer.MacAudio;
 /// default output.
 /// </summary>
 [SupportedOSPlatform("macos")]
-internal sealed unsafe class MacAudioOutput : IAudioOutput
+internal sealed unsafe class MacAudioOutput : ILosableOutput
 {
     private const int BufferCount = 3;
     private const int BufferMilliseconds = 60;
@@ -43,6 +43,9 @@ internal sealed unsafe class MacAudioOutput : IAudioOutput
 
     /// <summary>True once the card went away (the queue was stopped).</summary>
     public bool IsLost => Volatile.Read(ref _lost) != 0;
+
+    /// <inheritdoc/>
+    public event Action? Lost;
 
     /// <summary>About how long it takes a sample from the source to the card (the queued buffers; the card's own latency comes on top).</summary>
     public TimeSpan Latency => TimeSpan.FromSeconds((double)_framesPerBuffer * BufferCount / _rate);
@@ -183,6 +186,7 @@ internal sealed unsafe class MacAudioOutput : IAudioOutput
             if (_queue != IntPtr.Zero) Native.AudioQueueStop(_queue, 1);
         }
         try { _onLost?.Invoke(this); } catch { /* the listener's problem */ }
+        try { Lost?.Invoke(); } catch { /* the listener's problem */ }
     }
 
     public void Dispose()

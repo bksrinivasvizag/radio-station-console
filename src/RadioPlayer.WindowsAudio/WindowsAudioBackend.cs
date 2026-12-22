@@ -77,11 +77,28 @@ public sealed class WindowsAudioBackend : IAudioBackend
         catch { return null; }
     }
 
-    private sealed class WavePlayerOutput : IAudioOutput
+    private sealed class WavePlayerOutput : ILosableOutput
     {
         private IWavePlayer? _player;
+        private int _lost;
 
-        public WavePlayerOutput(IWavePlayer player) => _player = player;
+        public WavePlayerOutput(IWavePlayer player)
+        {
+            _player = player;
+            player.PlaybackStopped += (_, _) => OnStopped();
+            if (player.PlaybackState == PlaybackState.Stopped) OnStopped();      // (it stopped before the line above)
+        }
+
+        public bool IsLost => Volatile.Read(ref _lost) != 0;
+        public event Action? Lost;
+
+        /// <summary>The source never ends, so a player that stops without being disposed has lost its card.</summary>
+        private void OnStopped()
+        {
+            if (Volatile.Read(ref _player) == null || Interlocked.Exchange(ref _lost, 1) != 0) return;
+            // (not on this thread: it can be the player's own, which Dispose waits for)
+            ThreadPool.QueueUserWorkItem(_ => { try { Lost?.Invoke(); } catch { /* the listener's problem */ } });
+        }
 
         public void Dispose()
         {

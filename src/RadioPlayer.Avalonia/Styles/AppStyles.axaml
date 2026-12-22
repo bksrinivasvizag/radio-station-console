@@ -141,11 +141,16 @@
     <!-- playlist: on air now (stays green when selected or under the mouse, as in WPF) -->
     <Style Selector="DataGridRow.current">
         <Setter Property="Background" Value="{DynamicResource OnAirRowBrush}"/>
-        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
     <Style Selector="DataGridRow.current /template/ Rectangle#BackgroundRectangle">
         <Setter Property="Opacity" Value="0"/>
+    </Style>
+
+    <!-- a long tick-box text goes on in the next line instead of being cut off -->
+    <Style Selector="CheckBox /template/ ContentPresenter">
+        <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
 
     <Style Selector="ListBox">

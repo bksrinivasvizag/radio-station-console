@@ -82,7 +82,7 @@ public sealed class ScrubBar : FrameworkElement
             if (fh > 0.5)
                 dc.DrawRoundedRectangle(Fill, null, new Rect(x, h - fh, barW, fh), barW / 2, barW / 2);
             double ty = Math.Clamp(h - fh, 5, h - 5);
-            dc.DrawRoundedRectangle(Brushes.White, null, new Rect(w / 2 - 9, ty - 5, 18, 10), 5, 5);
+            dc.DrawRoundedRectangle(Brushes.White, new Pen(Fill, 1), new Rect(w / 2 - 9, ty - 5, 18, 10), 5, 5);
             return;
         }
         double barH = Math.Min(h, 6);
@@ -92,7 +92,7 @@ public sealed class ScrubBar : FrameworkElement
         if (fw > 0.5)
             dc.DrawRoundedRectangle(Fill, null, new Rect(0, y, fw, barH), barH / 2, barH / 2);
         if (IsMouseOver || IsScrubbing)
-            dc.DrawEllipse(Brushes.White, null, new Point(Math.Max(5, Math.Min(w - 5, fw)), h / 2), 5, 5);
+            dc.DrawEllipse(Brushes.White, new Pen(Fill, 1), new Point(Math.Max(5, Math.Min(w - 5, fw)), h / 2), 5, 5);
     }
 
     protected override void OnMouseEnter(MouseEventArgs e) { base.OnMouseEnter(e); InvalidateVisual(); }
@@ -124,6 +124,16 @@ public sealed class ScrubBar : FrameworkElement
         Update(e);
         IsScrubbing = false;
         ReleaseMouseCapture();
+        Committed?.Invoke(Value);
+        InvalidateVisual();
+    }
+
+    // the mouse was taken away mid-drag (another window, a dialog): the drag ends where it was, as if let go
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (!IsScrubbing) return;
+        IsScrubbing = false;
         Committed?.Invoke(Value);
         InvalidateVisual();
     }

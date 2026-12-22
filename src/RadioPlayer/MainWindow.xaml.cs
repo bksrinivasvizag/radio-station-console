@@ -16,6 +16,7 @@ public partial class MainWindow : Window
 {
     private readonly AppSettings _settings;
     private readonly PlayerEngine _engine;
+    private readonly OutputGuard _output;
     private readonly PlaylistController _playlist;
     private readonly LibraryService _library;
     private readonly SchedulerService _scheduler;
@@ -27,6 +28,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Dictionary<CartPad, TrackVoice> _padVoices = new();
     private IReadOnlyList<AudioDevice> _devices = Array.Empty<AudioDevice>();
+    private readonly DispatcherTimer _volumeSave = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _loadingSettings = true;
     private int _tick;
     private Point _dragStart;
@@ -49,6 +51,9 @@ public partial class MainWindow : Window
             DuckLevel = (float)_settings.DuckLevel,
             MasterVolume = (float)_settings.MasterVolume
         };
+        _output = new OutputGuard(_engine, ui);
+        _output.Lost += OnOutputLost;
+        _output.Back += OnOutputBack;
         _playlist = new PlaylistController(_engine, _settings, ui);
         _playlist.Folders = new FolderQueue(System.IO.Path.Combine(AppSettings.DataDir, "folder-rounds.json"));   // folders in the playlist (their rounds)
         _library = new LibraryService();
@@ -99,10 +104,7 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        // First entry = whatever Windows currently uses as its default output.
-        _devices = new[] { new AudioDevice("", "Windows default output") }.Concat(PlayerEngine.GetOutputDevices()).ToList();
-        DeviceCombo.ItemsSource = _devices;
-        DeviceCombo.SelectedItem = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? "")) ?? _devices[0];
+        FillDevices(_settings.OutputDeviceId ?? "");        // (a chosen card that is not connected stays chosen, and is reported)
         InitCueDevices();
         _loadingSettings = false;
         ApplyGlobalShortcuts();
@@ -118,7 +120,7 @@ public partial class MainWindow : Window
         UpdatePlaylistSummary();
         RefreshPlanned();
         RefreshAutoToday();
-        SetStatus("Ready.");
+        if (!_outputOnDefault && DeviceStatus.Text is null or "") SetStatus("Ready.");        // (a problem with the sound card stays on show)
 
         if (File.Exists(AutosavePath))
         {
@@ -127,6 +129,7 @@ public partial class MainWindow : Window
         }
         _log.LogSystem($"{_settings.DisplayName} started");
         StartUnattended();
+        ShowFileNotices(window: true);
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -173,24 +176,75 @@ public partial class MainWindow : Window
         _remote?.Dispose();
         _remoteHost?.Dispose();
         _cue?.Dispose();
+        _output.Dispose();
         _engine.Dispose();
     }
 
+    /// <summary>The chosen card is not connected: the sound goes to the system's default one meanwhile.</summary>
+    private bool _outputOnDefault;
+
+    private static bool NotConnected(AudioDevice? d) => d != null && d.Name.StartsWith("(not connected)", StringComparison.Ordinal);
+
     private void StartOutput()
     {
+        var card = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? ""));
+        _outputOnDefault = NotConnected(card);
         try
         {
-            _engine.StartOutput(_settings.OutputDeviceId);
-            var name = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? ""))?.Name ?? "Windows default output";
-            OutputText.Text = "Output: " + name;
-            DeviceStatus.Text = "";
+            _output.Start(_outputOnDefault ? null : _settings.OutputDeviceId);
+            ShowOutput(_outputOnDefault ? "the default output (the chosen card is not connected)" : card?.Name ?? "Windows default output");
+            if (_outputOnDefault)
+            {
+                const string note = "The chosen sound card is not connected: the sound goes to the default output. Connect it, then press the refresh button beside “Sound output”.";
+                DeviceStatus.Text = note;
+                SetStatus(note, true);
+                _log.LogSystem(note);
+            }
         }
         catch (Exception ex)
         {
-            OutputText.Text = "No audio output";
+            ShowOutput(null, "No audio output");
             DeviceStatus.Text = "Could not open this sound card: " + ex.Message;
             SetStatus("Could not open the sound card: " + ex.Message, true);
         }
+    }
+
+    /// <summary>The output's name at the foot of the window, or (<paramref name="name"/> null) in red what is wrong with it.</summary>
+    private void ShowOutput(string? name, string problem = "")
+    {
+        OutputText.Text = name != null ? "Output: " + name : problem;
+        OutputText.SetResourceReference(TextBlock.ForegroundProperty, name == null ? "DangerBrush" : _outputOnDefault ? "WarnBrush" : "MutedBrush");
+        if (name != null) DeviceStatus.Text = "";
+    }
+
+    /// <summary>The on-air card went away (unplugged, switched off): said in red until it is back; the song waits where it was.</summary>
+    private void OnOutputLost()
+    {
+        if (_shuttingDown) return;
+        const string text = "The sound card went away: nothing is heard on air. The player tries it again every few seconds — connect it, or choose another card under “Sound output”.";
+        ShowOutput(null, "NO SOUND: the sound card went away — trying it again…");
+        DeviceStatus.Text = text;
+        SetStatus(text, true);
+        _log.LogSystem(text);
+    }
+
+    private void OnOutputBack()
+    {
+        if (_shuttingDown) return;
+        var card = _devices.FirstOrDefault(d => d.Id == (_settings.OutputDeviceId ?? ""));
+        ShowOutput(_outputOnDefault ? "the default output (the chosen card is not connected)" : card?.Name ?? "Windows default output");
+        SetStatus("The sound card is back: the sound goes on.");
+        _log.LogSystem("The sound card is back: the sound goes on");
+    }
+
+    /// <summary>One of the player's own files could not be read (settings, schedules, clocks, pads): the user is told, once.</summary>
+    private void ShowFileNotices(bool window)
+    {
+        var notes = SafeFile.TakeNotices();
+        if (notes.Count == 0) return;
+        foreach (var n in notes) _log.LogSystem(n);
+        SetStatus(string.Join(" ", notes), true);
+        if (window) Dispatcher.BeginInvoke(() => Ui.Warn(this, string.Join("\n\n", notes)));
     }
 
     // =================================================================== wiring
@@ -237,6 +291,13 @@ public partial class MainWindow : Window
             if (cur != null && cur.PlayLength > TimeSpan.Zero) _engine.Seek(TimeSpan.FromSeconds(cur.PlayLength.TotalSeconds * v));
         };
         VolumeBar.ValueChanged += _ => ClearMute();     // sets the engine volume and the text; moving the slider also unmutes
+        _volumeSave.Tick += (_, _) =>
+        {
+            _volumeSave.Stop();
+            if (_loadingSettings || _shuttingDown) return;
+            _settings.MasterVolume = VolumeBar.Value;      // (kept even if the computer stops without closing the player)
+            try { _settings.Save(); } catch { /* kept at the next save */ }
+        };
         CrossfadeBar.ValueChanged += v =>
         {
             _engine.CrossfadeSeconds = Math.Round(v * 12 * 2) / 2;   // 0–12 s in 0.5 s steps
@@ -310,7 +371,7 @@ public partial class MainWindow : Window
             OnAirRemaining.Text = "−" + DeckTime(len - pos);
             OnAirLength.Text = DeckTime(len);
             if (!SeekBar.IsScrubbing) ShowPlayerTimes(pos, len);
-            SetOnAirState(_engine.IsPaused ? "PAUSED" : "ON AIR", _engine.IsPaused ? "WarnBrush" : "DangerBrush");
+            SetOnAirState(_output.IsLost ? "NO SOUND" : _engine.IsPaused ? "PAUSED" : "ON AIR", _engine.IsPaused ? "WarnBrush" : "DangerBrush");
             PlayIcon.Kind = _engine.IsPlaying ? "pause" : "play";
         }
 
@@ -320,6 +381,7 @@ public partial class MainWindow : Window
         if (_tick % 12 == 0) RefreshStrip(now);                  // about every second
         if (_tick % 60 == 0)                                     // about every 5 s
         {
+            ShowFileNotices(window: false);
             _playlist.RecalculateTimes();
             RefreshNextHour();
             RefreshTimeline();
@@ -384,7 +446,7 @@ public partial class MainWindow : Window
     private void SetStatus(string message, bool error = false)
     {
         StatusText.Text = $"{DateTime.Now:HH:mm:ss}  {message}";
-        StatusText.Foreground = (Brush)FindResource(error ? "DangerBrush" : "MutedBrush");
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, error ? "DangerBrush" : "MutedBrush");
     }
 
     private void UpdatePlaylistSummary()
@@ -610,6 +672,29 @@ public partial class MainWindow : Window
     {
         _dragCandidate = FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) != null;
         _dragStart = e.GetPosition(null);
+        // a press on a song of a selection of several keeps the selection, so all of them can be dragged together
+        // (a click without dragging then selects only that song, as in the playlist)
+        _libPressedSelected = null;
+        if (e.ClickCount == 1 && Keyboard.Modifiers == ModifierKeys.None && LibraryGrid.SelectedItems.Count > 1
+            && FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) is { IsSelected: true, Item: TrackInfo track })
+        {
+            _libPressedSelected = track;
+            LibraryGrid.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private TrackInfo? _libPressedSelected;
+
+    private void Library_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_libPressedSelected is { } track)
+        {
+            LibraryGrid.SelectedItem = track;
+            LibraryGrid.CurrentItem = track;
+        }
+        _libPressedSelected = null;
+        _dragCandidate = false;
     }
 
     private void Library_MouseMove(object sender, MouseEventArgs e)
@@ -618,6 +703,7 @@ public partial class MainWindow : Window
         var d = e.GetPosition(null) - _dragStart;
         if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         _dragCandidate = false;
+        _libPressedSelected = null;
         var paths = SelectedLibraryPaths().ToArray();
         if (paths.Length == 0) return;
         var data = new DataObject(DataFormats.FileDrop, paths);
@@ -677,14 +763,22 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // F1–F12: the jingle pads (Shift: 13–24), also while typing in a box: a text box has no use for them.
+        // F10 comes as a "system" key; with Ctrl or Alt they are not ours (Alt+F4); a key held down plays its pad once.
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key is >= Key.F1 and <= Key.F12 && (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None)
+        {
+            int index = (key - Key.F1) + (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 12 : 0);
+            if (index < _cart.Pads.Count)
+            {
+                if (!e.IsRepeat) TriggerPad(_cart.Pads[index]);
+                e.Handled = true;
+            }
+            return;
+        }
         if (Keyboard.FocusedElement is TextBox) return;
         // Ctrl+V with YouTube links copied: the YouTube tab reads them (as BK Audio Player's "Add from YouTube")
         if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && YtPasteFromClipboard()) { e.Handled = true; return; }
-        if (e.Key is >= Key.F1 and <= Key.F12)
-        {
-            int index = (e.Key - Key.F1) + (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 12 : 0);
-            if (index < _cart.Pads.Count) { TriggerPad(_cart.Pads[index]); e.Handled = true; }
-        }
     }
 
     // =================================================================== settings

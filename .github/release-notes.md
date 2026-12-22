@@ -1,8 +1,36 @@
-## What's new in 1.1.2
+## What's new in 1.1.3
+
+A large round of fixes, for Windows and Mac. Players with 1.1.0 did not start; those with 1.1.1 or 1.1.2 find this version by
+themselves (Settings › Updates) and install it when they are closed.
+
+**On air**
+- If the sound card is unplugged or switched off, the player says so in red, the song waits where it was, and the card is used again
+  when it is back. A chosen card that is missing when the player starts stays chosen; the default card is used meanwhile.
+- Songs started at the moment another one ends can no longer freeze the player.
+- A song started by hand is followed by the song after it, and a song taken out of the playlist is no longer played next.
+- Dragging the seek bar no longer stops a live stream.
+- Start times count fades, silences, parts of songs, stops and the playing speed.
+
+**Scheduler and Auto program**
+- A schedule plays even if an earlier one was stopped by hand; "fade before" works for times just after midnight and never plays the
+  scheduled song twice.
+- Songs that must rest several days really rest that long, songs still to play today count when tomorrow is made, and tomorrow's
+  program does not start before midnight.
+
+**Your data**
+- A damaged schedule, clock, jingle or settings file is kept aside, the last good copy is used where there is one, and the player tells you.
+- A damaged backup is refused, and a restore that fails half way puts the old data back.
+- The library can be scanned without holding up the songs on air.
+
+**Windows and lists**
+- The calendar, the jingle pads, buttons under the mouse and small labels are readable in the light and dark themes.
+- Long tick-box texts go on in the next line, and narrow playlists keep their start times and lengths.
+- **Mac:** the start times in the playlist are shown again, and playlists written on Windows with songs in subfolders are read.
+
+## Fixed in 1.1.2
 
 - The big clock at the top left now gets smaller when its card is narrow, instead of being cut off (for example "15:30:" without the
   seconds, next to the station's name and logo). At its normal width it stays as it was.
-- Players with 1.1.1 find this version by themselves (Settings › Updates) and install it when they are closed.
 
 ## Fixed in 1.1.1
 

@@ -262,6 +262,14 @@
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
+        <!-- under the mouse it stays the accent colour (the grey of the other buttons made its dark words unreadable) -->
+        <Style Selector="^:pointerover /template/ Border#bd">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Opacity" Value="0.88"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#bd">
+            <Setter Property="Opacity" Value="0.75"/>
+        </Style>
     </ControlTheme>
 
     <ControlTheme x:Key="TransportButton" TargetType="Button">
@@ -295,6 +303,10 @@
         <Setter Property="Height" Value="62"/>
         <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
+        <Style Selector="^:pointerover /template/ Ellipse#bg">
+            <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Opacity" Value="0.88"/>
+        </Style>
     </ControlTheme>
 
     <!-- the thumb of WPF's scroll bars (the app's scroll bars keep Avalonia's look: thin bars over the content that widen under the
@@ -788,7 +800,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
         </Style>
         <Style Selector="^[Tag=def]">
-            <Setter Property="Foreground" Value="#FFD43B"/>
+            <Setter Property="Foreground" Value="{DynamicResource PillFadeBrush}"/>
             <Setter Property="Background" Value="#24F5C400"/>
             <Setter Property="BorderBrush" Value="#73F5C400"/>
         </Style>
@@ -802,7 +814,7 @@
         <Setter Property="FontFamily" Value="Menlo, Consolas, monospace"/>
         <Setter Property="FontSize" Value="11.5"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="#4DD0E1"/>
+        <Setter Property="Foreground" Value="{DynamicResource PillCrossBrush}"/>
         <Setter Property="Background" Value="#244DD0E1"/>
         <Setter Property="BorderBrush" Value="#804DD0E1"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -821,7 +833,7 @@
             <Setter Property="Opacity" Value="0.12"/>
         </Style>
         <Style Selector="^[Tag=gap]">
-            <Setter Property="Foreground" Value="#B197FC"/>
+            <Setter Property="Foreground" Value="{DynamicResource PillGapBrush}"/>
             <Setter Property="Background" Value="#24B197FC"/>
             <Setter Property="BorderBrush" Value="#80B197FC"/>
         </Style>
@@ -855,7 +867,7 @@
             <Setter Property="Padding" Value="6,0,8,0"/>
             <Setter Property="FontFamily" Value="Menlo, Consolas, monospace"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="#FF8A8A"/>
+            <Setter Property="Foreground" Value="{DynamicResource PillStopBrush}"/>
             <Setter Property="Background" Value="#21FF5B5B"/>
             <Setter Property="BorderBrush" Value="#80FF5B5B"/>
         </Style>

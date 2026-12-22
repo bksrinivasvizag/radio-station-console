@@ -52,9 +52,8 @@ public sealed class CartWallService
         var pads = Enumerable.Range(0, PadCount).Select(i => new CartPad { Index = i }).ToList();
         try
         {
-            if (File.Exists(_file))
+            if (SafeFile.Load(_file, "The jingle pads", s => JsonSerializer.Deserialize<List<CartPad>>(s)) is { } saved)
             {
-                var saved = JsonSerializer.Deserialize<List<CartPad>>(File.ReadAllText(_file)) ?? new();
                 foreach (var s in saved.Where(s => s.Index >= 0 && s.Index < PadCount))
                 {
                     var p = pads[s.Index];
@@ -84,7 +83,6 @@ public sealed class CartWallService
 
     public void Save()
     {
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_file)!);
-        File.WriteAllText(_file, JsonSerializer.Serialize(Pads.Where(p => !p.IsEmpty || !string.IsNullOrEmpty(p.Title)).ToList(), Json));
+        SafeFile.Write(_file, JsonSerializer.Serialize(Pads.Where(p => !p.IsEmpty || !string.IsNullOrEmpty(p.Title)).ToList(), Json));
     }
 }

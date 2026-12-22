@@ -35,7 +35,7 @@ public static class CodeDialog
         var first = new PasswordBox { Margin = new Thickness(0, 8, 0, 8) };
         var second = new PasswordBox();
         var error = Ui.Text("", size: 12);
-        error.Foreground = Ui.Brush("DangerBrush");
+        error.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
         error.Margin = new Thickness(0, 8, 0, 0);
         var ok = Ui.Button("Set code", null, primary: true, minWidth: 90);
         ok.IsDefault = true;
@@ -100,7 +100,7 @@ public static class CodeDialog
     {
         var box = new PasswordBox { Margin = new Thickness(0, 10, 0, 0), MaxLength = OperatorLock.PinMax };
         var note = Ui.Text("", size: 12);
-        note.Foreground = Ui.Brush("DangerBrush");
+        note.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
         note.Margin = new Thickness(0, 6, 0, 0);
         var ok = Ui.Button("Unlock", null, primary: true, minWidth: 90);
         ok.IsDefault = true;

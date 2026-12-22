@@ -19,12 +19,7 @@ public sealed class ProgramStore
 
     public void Load()
     {
-        try
-        {
-            if (File.Exists(_file))
-                Data = JsonSerializer.Deserialize<ProgramData>(File.ReadAllText(_file)) ?? new ProgramData();
-        }
-        catch { Data = new ProgramData(); }
+        Data = SafeFile.Load(_file, "The clocks and the week", s => JsonSerializer.Deserialize<ProgramData>(s)) ?? new ProgramData();
 
         if (Data.Schedule.Weekly.Length != 7 * 24)
         {
@@ -36,8 +31,7 @@ public sealed class ProgramStore
 
     public void Save()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-        File.WriteAllText(_file, JsonSerializer.Serialize(Data, Json));
+        SafeFile.Write(_file, JsonSerializer.Serialize(Data, Json));
     }
 }
 
@@ -68,8 +62,7 @@ public sealed class DayLogStore
 
     public void Save(DayLog log)
     {
-        Directory.CreateDirectory(_dir);
-        File.WriteAllText(FileFor(log.Date), JsonSerializer.Serialize(log, Json));
+        SafeFile.Write(FileFor(log.Date), JsonSerializer.Serialize(log, Json), keepLast: false);      // (a damaged one is made again)
     }
 
     public void Delete(DateTime date)

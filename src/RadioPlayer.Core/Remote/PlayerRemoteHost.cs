@@ -140,7 +140,7 @@ public sealed class PlayerRemoteHost : IRemoteHost, IDisposable
 
     public void Fade() => Ui(() =>
     {
-        _engine.Stop(Math.Clamp(_engine.CrossfadeSeconds, 1.0, 10.0));
+        _playlist.FadeOutAndStop(Math.Clamp(_engine.CrossfadeSeconds, 1.0, 10.0));     // (also ends a silence between songs)
         SwitchAutoOffForStop();
     });
 
@@ -167,7 +167,7 @@ public sealed class PlayerRemoteHost : IRemoteHost, IDisposable
     {
         var cur = _engine.Current;
         if (cur == null) return;
-        _engine.Seek(TimeSpan.FromSeconds(Math.Clamp(seconds, 0, Math.Max(0, cur.Length.TotalSeconds))));
+        _engine.Seek(TimeSpan.FromSeconds(Math.Clamp(seconds, 0, Math.Max(0, cur.PlayLength.TotalSeconds))));
     });
 
     public bool Jump(int index) => Ui(() =>
@@ -350,7 +350,7 @@ public sealed class PlayerRemoteHost : IRemoteHost, IDisposable
         double duration = 0, position = 0;
         if (voice != null)
         {
-            duration = voice.Length.TotalSeconds;
+            duration = voice.PlayLength.TotalSeconds;           // (a song set to play only part: up to where it ends)
             if (duration <= 0 && onAir != null) duration = onAir.Duration.TotalSeconds;
             position = voice.Position.TotalSeconds;
             if (duration > 0) position = Math.Min(position, duration);

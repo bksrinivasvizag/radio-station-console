@@ -228,8 +228,13 @@ public sealed class TrackVoice : ISampleProvider, IDisposable
         FadeTo(1f, TimeSpan.FromMilliseconds(80), FadeShape.Linear);
     }
 
+    /// <summary>A live stream from the internet: it plays what is on now, so there is nowhere to move to in it.</summary>
+    public bool IsLive => AudioBackend.IsStream(Path);
+
+    /// <summary>Moves to <paramref name="position"/> (a live stream stays where it is).</summary>
     public void Seek(TimeSpan position)
     {
+        if (IsLive) return;
         lock (_sync)
         {
             if (position < TimeSpan.Zero) position = TimeSpan.Zero;

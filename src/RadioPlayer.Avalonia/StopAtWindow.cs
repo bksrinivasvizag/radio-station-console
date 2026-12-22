@@ -40,6 +40,8 @@ public sealed class StopAtWindow : Window
     private readonly Button _off;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _filling;
+    private string _shownRows = "\0";                 // what the rows of the list show now
+    private readonly List<(string Id, TextBlock Text)> _inTexts = new();
 
     public StopAtWindow(Window owner, StopAtSchedule sched, Action<string> status)
     {
@@ -216,9 +218,18 @@ public sealed class StopAtWindow : Window
         var now = DateTime.Now;
         var next = _sched.Next(now);
 
-        // the times that are set
-        _list.Children.Clear();
-        foreach (var c in _sched.Items)
+        // the times that are set (made again only when something in them changed: a click must find the row it was pressed on)
+        string shown = string.Join("|", _sched.Items.Select(c => $"{c.Id} {c.Time} {Words(_sched, c, now)} {next is { } nx && nx.Item == c}")) + "|" + _editId;
+        bool again = shown != _shownRows;
+        _shownRows = shown;
+        if (again)
+        {
+            _list.Children.Clear();
+            _inTexts.Clear();
+        }
+        foreach (var (id, text) in _inTexts)
+            if (_sched.Items.FirstOrDefault(x => x.Id == id) is { } c && _sched.When(c, now) is { } t0) text.Text = "in " + In(t0 - now);
+        if (again) foreach (var c in _sched.Items)
         {
             var at = _sched.When(c, now);
             var row = new Border
@@ -240,7 +251,12 @@ public sealed class StopAtWindow : Window
             g.Children.Add(time);
             var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             words.Children.Add(Ui.Text(Words(_sched, c, now), size: 12));
-            if (at != null) words.Children.Add(Ui.Text("in " + In(at.Value - now), muted: true, size: 11));
+            if (at != null)
+            {
+                var inText = Ui.Text("in " + In(at.Value - now), muted: true, size: 11);
+                words.Children.Add(inText);
+                _inTexts.Add((c.Id, inText));
+            }
             g.Children.Add(words);
             row.Child = g;
             var item = c;

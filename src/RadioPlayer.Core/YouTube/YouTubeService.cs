@@ -468,12 +468,12 @@ public sealed class YouTubeService
                     videoUrl
                 });
 
-                var res = await RunYtDlpAsync(args, _options.SaveTimeout, OnLine, true, cancellationToken, _options.SaveStallTimeout).ConfigureAwait(false);
+                var res = await RunYtDlpAsync(args, _options.SaveTimeout, OnLine, true, cancellationToken, _options.SaveStallTimeout, () => converting).ConfigureAwait(false);
                 if (res.ExitCode != 0)
                 {
                     if (original && !ffmpeg && res.StderrLines.Any(l => l.Contains("Requested format is not available", StringComparison.OrdinalIgnoreCase)))
                         throw new YouTubeException(YouTubeErrorKind.NeedsFfmpeg,
-                            "This video has no M4A sound that can be kept as it is. ffmpeg is needed to convert it: install ffmpeg yourself and put ffmpeg.exe in the tools folder.");
+                            $"This video has no M4A sound that can be kept as it is. ffmpeg is needed to convert it: install ffmpeg yourself and put {ToolPlatform.Current.FfmpegName} in the tools folder.");
                     throw FailureOf(res);
                 }
                 if (reported == null)
@@ -536,7 +536,7 @@ public sealed class YouTubeService
     // ------------------------------------------------------------------ plumbing
 
     private async Task<ProcessResult> RunYtDlpAsync(IEnumerable<string> args, TimeSpan timeout, Action<string>? onStdout, bool withCommonArgs, CancellationToken ct,
-                                                    TimeSpan? stall = null)
+                                                    TimeSpan? stall = null, Func<bool>? quietAllowed = null)
     {
         var tool = Locator.FindYtDlp()
             ?? throw new YouTubeException(YouTubeErrorKind.ToolMissing, "yt-dlp is not installed. Install it from the YouTube settings first.");
@@ -549,7 +549,7 @@ public sealed class YouTubeService
         try
         {
             result = await _runner.RunAsync(
-                new ProcessRequest(tool.Path, argv) { Timeout = timeout > TimeSpan.Zero ? timeout : null, OnStdoutLine = onStdout, StallTimeout = stall },
+                new ProcessRequest(tool.Path, argv) { Timeout = timeout > TimeSpan.Zero ? timeout : null, OnStdoutLine = onStdout, StallTimeout = stall, QuietAllowed = quietAllowed },
                 ct).ConfigureAwait(false);
         }
         catch (ProcessStartException ex)

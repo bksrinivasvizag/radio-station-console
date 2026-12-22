@@ -38,9 +38,31 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      - name: Unit tests
+        run: dotnet test tests/RadioPlayer.Core.Tests -c Release --nologo
       - name: Publish (win-x64, self-contained)
         shell: pwsh
         run: dotnet publish src/RadioPlayer/RadioPlayer.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ needs.version.outputs.number }} -o out/win
+      # 1.1.0 was published although its window never opened: nothing goes out until the published program has really started.
+      # (The player writes "... started" into its log once its window is open and set up.)
+      - name: Check that the player starts
+        shell: pwsh
+        run: |
+          $env:RADIOPLAYER_DATA = Join-Path $env:RUNNER_TEMP 'start-check'
+          $p = Start-Process out/win/RadioPlayer.exe -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok -and -not $p.HasExited; $i++) {
+            Start-Sleep 1
+            $p.Refresh()
+            $log = Get-ChildItem "$env:RADIOPLAYER_DATA/Logs/*.csv" -ErrorAction SilentlyContinue | Get-Content
+            $ok = $p.MainWindowHandle -ne 0 -and ($log -match ' started;')
+          }
+          if ($ok) { Start-Sleep 5; $ok = -not $p.HasExited }
+          $errors = Join-Path $env:RADIOPLAYER_DATA 'errors.log'
+          if (Test-Path $errors) { Get-Content $errors; $ok = $false }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id }
+          if (-not $ok) { throw "the player did not start properly" }
+          "The player starts: OK"
       - name: Zip
         shell: pwsh
         run: |
@@ -90,10 +112,29 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      - name: Unit tests
+        run: dotnet test tests/RadioPlayer.Core.Tests -c Release --nologo
       - name: Publish (osx-arm64, self-contained)
         run: dotnet publish src/RadioPlayer.Avalonia/RadioPlayer.Avalonia.csproj -c Release -r osx-arm64 --self-contained true -p:Version=${{ needs.version.outputs.number }} -o out/mac
       - name: App bundle and disk image
         run: bash tools/mac/make-app.sh out/mac "${{ needs.version.outputs.number }}" dist
+      - name: Check that the player starts
+        run: |
+          export RADIOPLAYER_DATA="$RUNNER_TEMP/start-check"
+          mkdir -p "$RADIOPLAYER_DATA"
+          "dist/Radio Station Console.app/Contents/MacOS/RadioStationConsole" > "$RUNNER_TEMP/player.txt" 2>&1 &
+          pid=$!
+          ok=no
+          for i in $(seq 1 60); do
+            sleep 1
+            kill -0 $pid 2>/dev/null || break
+            if grep -qs ' started;' "$RADIOPLAYER_DATA"/Logs/*.csv; then ok=yes; break; fi
+          done
+          if [ $ok = yes ]; then sleep 5; kill -0 $pid 2>/dev/null || ok=no; fi
+          if [ -f "$RADIOPLAYER_DATA/errors.log" ]; then cat "$RADIOPLAYER_DATA/errors.log"; ok=no; fi
+          kill $pid 2>/dev/null || true
+          if [ $ok != yes ]; then cat "$RUNNER_TEMP/player.txt"; echo "the player did not start properly"; exit 1; fi
+          echo "The player starts: OK"
       - uses: actions/upload-artifact@v4
         with:
           name: mac

@@ -217,7 +217,7 @@
 
   $$('[data-cmd]').forEach((b) => b.addEventListener('click', () => {
     const c = b.dataset.cmd, v = b.dataset.v;
-    if (c === 'playpause') {                                   // show the change at once, the player's state follows
+    if (c === 'playpause' && (st.playing || st.state === 'paused' || st.queue)) {                                   // show the change at once, the player's state follows
       st.playing = !st.playing; st.state = st.playing ? 'playing' : 'paused';
       st.position = livePos(); stAt = performance.now(); renderNow();
     }

@@ -107,7 +107,7 @@
             <!-- on air, as a player deck: the state (a dot and ON AIR) and where the song came from, the title, the artist with the end
                  time and file type, the time played big on the right with the time left under it, and the song's waveform in a box between
                  the time played and the song's length, with a line where the song is now -->
-            <Grid x:Name="OnAirCard" Grid.Column="4">
+            <Grid x:Name="OnAirCard" Grid.Column="4" c:Vis.Option="Now playing|On air card">
                 <Border CornerRadius="10" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"/>
                 <Grid Margin="14,8,14,9">
                     <Grid.RowDefinitions>
@@ -439,7 +439,7 @@
                                     <Setter Property="Foreground" Value="{DynamicResource WarnBrush}"/>
                                 </Style>
                                 <Style Selector="DataGridRow.scheduled.current">
-                                    <Setter Property="Foreground" Value="White"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                                 </Style>
                                 <!-- the status column's icon (WPF: DataTriggers on the item; when several apply the later one wins, as here).
                                      The classes are bound to the item in the cell template below. -->
@@ -487,10 +487,11 @@
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="Starts" Width="80" Binding="{Binding EstimatedStart, Converter={StaticResource Clock}}"/>
-                                <DataGridTextColumn Header="Title" Width="2*" MinWidth="160" Binding="{Binding Title}"/>
-                                <DataGridTextColumn Header="Artist" Width="1.3*" MinWidth="110" Binding="{Binding Artist}"/>
-                                <DataGridTextColumn Header="Album" Width="1*" MinWidth="110" Binding="{Binding Album}"/>
+                                <!-- (Mode=OneWay in every list: left out, the Avalonia list writes back into the song, and wiped its start time) -->
+                                <DataGridTextColumn Header="Starts" Width="80" Binding="{Binding EstimatedStart, Mode=OneWay, Converter={StaticResource Clock}}"/>
+                                <DataGridTextColumn Header="Title" Width="2*" MinWidth="160" Binding="{Binding Title, Mode=OneWay}"/>
+                                <DataGridTextColumn Header="Artist" Width="1.3*" MinWidth="110" Binding="{Binding Artist, Mode=OneWay}"/>
+                                <DataGridTextColumn Header="Album" Width="1*" MinWidth="110" Binding="{Binding Album, Mode=OneWay}"/>
                                 <!-- (WPF: a text column, right-aligned, its text hidden for a folder) -->
                                 <DataGridTemplateColumn Header="Length" Width="66">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -954,7 +955,7 @@
                              pad's IsEmpty / IsPlaying through bindings; the later style wins, as the later WPF trigger did -->
                         <ItemsControl.Styles>
                             <Style Selector="Button.pad">
-                                <Setter Property="Background" Value="#2A3A55"/>
+                                <Setter Property="Background" Value="{DynamicResource PadBrush}"/>
                             </Style>
                             <Style Selector="Button.pad.empty">
                                 <Setter Property="Background" Value="{DynamicResource Panel2Brush}"/>
@@ -963,6 +964,9 @@
                             <Style Selector="Button.pad.playing">
                                 <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
+                            </Style>
+                            <Style Selector="Button.pad.playing:pointerover /template/ Border#bd">
+                                <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
                             </Style>
                         </ItemsControl.Styles>
                         <ItemsControl.ItemsPanel>
@@ -1079,8 +1083,8 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTextColumn Header="When" Width="1.2*" MinWidth="120" Binding="{Binding WhenText}"/>
-                        <DataGridTextColumn Header="Next" Width="100" Binding="{Binding NextText}"/>
+                        <DataGridTextColumn Header="When" Width="1.2*" MinWidth="120" Binding="{Binding WhenText, Mode=OneWay}"/>
+                        <DataGridTextColumn Header="Next" Width="100" Binding="{Binding NextText, Mode=OneWay}"/>
                         <DataGridTemplateColumn Header="" Width="96" CanUserResize="False">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -1103,10 +1107,10 @@
                 <TextBlock x:Name="ScheduleEmpty" Grid.Row="1" Theme="{StaticResource Help}" Margin="12,36,12,0" VerticalAlignment="Top" IsVisible="False"
                            Text="No schedules yet. A schedule plays songs at set times — chosen songs, or some songs of a folder in turn — every day, on chosen days or on one date. Press “Add schedule…”."/>
                 <WrapPanel Grid.Row="2" Margin="0,8,0,0">
-                    <Button Content="Add schedule…" Theme="{StaticResource PrimaryButton}" Click="ScheduleAdd_Click" Margin="0,0,6,6" Padding="12,5"/>
-                    <Button Content="Edit…" Theme="{StaticResource SmallButton}" Click="ScheduleEdit_Click" Margin="0,0,6,6"/>
-                    <Button Content="Delete" Theme="{StaticResource SmallButton}" Click="ScheduleDelete_Click" Margin="0,0,6,6"/>
-                    <Button Content="Play now" Theme="{StaticResource SmallButton}" Click="ScheduleRun_Click" Margin="0,0,6,6"
+                    <Button Content="Add schedule…" Theme="{StaticResource PrimaryButton}" Click="ScheduleAdd_Click" Margin="0,0,6,6" Padding="12,5" c:Vis.Option="Scheduler|Add schedule button"/>
+                    <Button Content="Edit…" Theme="{StaticResource SmallButton}" Click="ScheduleEdit_Click" Margin="0,0,6,6" c:Vis.Option="Scheduler|Edit button"/>
+                    <Button Content="Delete" Theme="{StaticResource SmallButton}" Click="ScheduleDelete_Click" Margin="0,0,6,6" c:Vis.Option="Scheduler|Delete button"/>
+                    <Button Content="Play now" Theme="{StaticResource SmallButton}" Click="ScheduleRun_Click" Margin="0,0,6,6" c:Vis.Option="Scheduler|Play now button"
                             ToolTip.Tip="Play the selected schedule now, to try it (a folder's songs are not counted)"/>
                     <Button Theme="{StaticResource SmallButton}" Click="SchedHistory_Click" Margin="0,0,6,6"
                             ToolTip.Tip="The schedule log: what each schedule played, when, and what was skipped" c:Vis.Option="Scheduler|History button">
@@ -1170,7 +1174,7 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <DockPanel Margin="2,0,0,6">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" c:Vis.Option="Timeline|1 h, 2 h and Today buttons">
                         <Button x:Name="Timeline1h" Content="1 h" Theme="{StaticResource BoxTab}" Padding="8,3" Click="TimelineRange_Click" Tag=""/>
                         <Button x:Name="Timeline2h" Content="2 h" Theme="{StaticResource BoxTab}" Padding="8,3" Click="TimelineRange_Click" Tag="active"/>
                         <Button x:Name="TimelineDay" Content="Today" Theme="{StaticResource BoxTab}" Padding="8,3" Click="TimelineRange_Click" Tag=""/>
@@ -1253,29 +1257,29 @@
                 </DockPanel>
                 <DataGrid x:Name="PlayerLogGrid" Grid.Row="1" FontSize="12">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="66"/>
-                        <DataGridTextColumn Header="Type" Binding="{Binding KindText}" Width="72"/>
-                        <DataGridTextColumn Header="Title / what happened" Binding="{Binding Title}" Width="280"/>
-                        <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" Width="140"/>
-                        <DataGridTextColumn Header="Picked from" Binding="{Binding Source}" Width="180"/>
-                        <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="420"/>
+                        <DataGridTextColumn Header="Time" Binding="{Binding Time, Mode=OneWay}" Width="66"/>
+                        <DataGridTextColumn Header="Type" Binding="{Binding KindText, Mode=OneWay}" Width="72"/>
+                        <DataGridTextColumn Header="Title / what happened" Binding="{Binding Title, Mode=OneWay}" Width="280"/>
+                        <DataGridTextColumn Header="Artist" Binding="{Binding Artist, Mode=OneWay}" Width="140"/>
+                        <DataGridTextColumn Header="Picked from" Binding="{Binding Source, Mode=OneWay}" Width="180"/>
+                        <DataGridTextColumn Header="Path" Binding="{Binding Path, Mode=OneWay}" Width="420"/>
                     </DataGrid.Columns>
                 </DataGrid>
                 <DataGrid x:Name="SongsLogGrid" Grid.Row="1" FontSize="12" IsVisible="False">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Start" Binding="{Binding Start}" Width="66"/>
-                        <DataGridTextColumn Header="End" Binding="{Binding End}" Width="66"/>
-                        <DataGridTextColumn Header="Played" Binding="{Binding Played}" Width="58"/>
-                        <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="240"/>
-                        <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" Width="140"/>
-                        <DataGridTextColumn Header="Picked from" Binding="{Binding Source}" Width="190"/>
-                        <DataGridTextColumn Header="How it ended" Binding="{Binding Ended}" Width="150"/>
-                        <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="420"/>
+                        <DataGridTextColumn Header="Start" Binding="{Binding Start, Mode=OneWay}" Width="66"/>
+                        <DataGridTextColumn Header="End" Binding="{Binding End, Mode=OneWay}" Width="66"/>
+                        <DataGridTextColumn Header="Played" Binding="{Binding Played, Mode=OneWay}" Width="58"/>
+                        <DataGridTextColumn Header="Title" Binding="{Binding Title, Mode=OneWay}" Width="240"/>
+                        <DataGridTextColumn Header="Artist" Binding="{Binding Artist, Mode=OneWay}" Width="140"/>
+                        <DataGridTextColumn Header="Picked from" Binding="{Binding Source, Mode=OneWay}" Width="190"/>
+                        <DataGridTextColumn Header="How it ended" Binding="{Binding Ended, Mode=OneWay}" Width="150"/>
+                        <DataGridTextColumn Header="Path" Binding="{Binding Path, Mode=OneWay}" Width="420"/>
                     </DataGrid.Columns>
                 </DataGrid>
                 <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button Content="Open log folder" Theme="{StaticResource SmallButton}" Click="OpenLogs_Click"/>
-                    <Button Content="Open this log file" Theme="{StaticResource SmallButton}" Click="OpenLogFile_Click" Margin="6,0,0,0"
+                    <Button Content="Open log folder" Theme="{StaticResource SmallButton}" Click="OpenLogs_Click" c:Vis.Option="Log|Open log folder button"/>
+                    <Button Content="Open this log file" Theme="{StaticResource SmallButton}" Click="OpenLogFile_Click" Margin="6,0,0,0" c:Vis.Option="Log|Open this log file button"
                             ToolTip.Tip="Opens the file of the log shown here (a .csv file: Excel opens it)"/>
                     <Button Content="Save as report…" Theme="{StaticResource SmallButton}" Click="LogReport_Click" Margin="6,0,0,0"
                             ToolTip.Tip="The log shown here as a page with your station's logo and name: it opens in the browser, to print or save as a PDF"
@@ -1484,9 +1488,9 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="Title" Width="1.4*" Binding="{Binding Title}"/>
-                            <DataGridTextColumn Header="Artist" Width="1*" Binding="{Binding Artist}"/>
-                            <DataGridTextColumn Header="Album" Width="0.9*" Binding="{Binding Album}"/>
+                            <DataGridTextColumn Header="Title" Width="1.4*" Binding="{Binding Title, Mode=OneWay}"/>
+                            <DataGridTextColumn Header="Artist" Width="1*" Binding="{Binding Artist, Mode=OneWay}"/>
+                            <DataGridTextColumn Header="Album" Width="0.9*" Binding="{Binding Album, Mode=OneWay}"/>
                             <!-- MAC: Avalonia cannot name a DataGridColumn (x:Name becomes a Name property, which a column does not have, and
                                  no field is made for it). WPF's LibColList1..4 are the columns whose header TextBlock has Tag "list1".."list4":
                                  LibraryGrid.Columns[4], [5], [6] and [7] (the Columns order stays the same when the user drags columns around). -->
@@ -1513,19 +1517,19 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Width="0.7*" Binding="{Binding List2Text}">
+                            <DataGridTextColumn Width="0.7*" Binding="{Binding List2Text, Mode=OneWay}">
                                 <DataGridTextColumn.Header><TextBlock Text="Language" Tag="list2"/></DataGridTextColumn.Header>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Width="0.7*" Binding="{Binding List3Text}">
+                            <DataGridTextColumn Width="0.7*" Binding="{Binding List3Text, Mode=OneWay}">
                                 <DataGridTextColumn.Header><TextBlock Text="Mood" Tag="list3"/></DataGridTextColumn.Header>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Width="0.7*" Binding="{Binding List4Text}">
+                            <DataGridTextColumn Width="0.7*" Binding="{Binding List4Text, Mode=OneWay}">
                                 <DataGridTextColumn.Header><TextBlock Text="Voice" Tag="list4"/></DataGridTextColumn.Header>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Header="Kind" Width="56" Binding="{Binding Kind}"/>
-                            <DataGridTextColumn Header="Length" Width="56" Binding="{Binding Duration, Converter={StaticResource Dur}}"/>
-                            <DataGridTextColumn Header="Plays" Width="52" Binding="{Binding PlayCount}"/>
-                            <DataGridTextColumn Header="Last played" Width="104" Binding="{Binding LastPlayed, Converter={StaticResource Ago}}" SortMemberPath="LastPlayed"/>
+                            <DataGridTextColumn Header="Kind" Width="56" Binding="{Binding Kind, Mode=OneWay}"/>
+                            <DataGridTextColumn Header="Length" Width="56" Binding="{Binding Duration, Mode=OneWay, Converter={StaticResource Dur}}"/>
+                            <DataGridTextColumn Header="Plays" Width="52" Binding="{Binding PlayCount, Mode=OneWay}"/>
+                            <DataGridTextColumn Header="Last played" Width="104" Binding="{Binding LastPlayed, Mode=OneWay, Converter={StaticResource Ago}}" SortMemberPath="LastPlayed"/>
                         </DataGrid.Columns>
                     </DataGrid>
                     <!-- count and average length, what red means, a hidden list column, where to set the lists -->
@@ -1629,8 +1633,8 @@
                         <ContextMenu/>
                     </DataGrid.ContextMenu>
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Title" Width="2*" Binding="{Binding Title}"/>
-                        <DataGridTextColumn Header="Channel" Width="1*" Binding="{Binding Channel}"/>
+                        <DataGridTextColumn Header="Title" Width="2*" Binding="{Binding Title, Mode=OneWay}"/>
+                        <DataGridTextColumn Header="Channel" Width="1*" Binding="{Binding Channel, Mode=OneWay}"/>
                         <DataGridTemplateColumn Header="Time" Width="56">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>

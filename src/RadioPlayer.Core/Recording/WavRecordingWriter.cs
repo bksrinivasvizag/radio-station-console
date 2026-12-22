@@ -59,10 +59,13 @@ public sealed class WavRecordingWriter : IRecordingEncoder
     {
         if (_finished) return;
         _finished = true;
-        if ((_data & 1) == 1) { _fs.Position = DataStart + _data; _fs.WriteByte(0); }
-        WriteSizes(final: true);
-        _fs.Flush(true);
-        _fs.Dispose();
+        try
+        {
+            if ((_data & 1) == 1) { _fs.Position = DataStart + _data; _fs.WriteByte(0); }
+            WriteSizes(final: true);
+            _fs.Flush(true);
+        }
+        finally { _fs.Dispose(); }           // (also when the disk is full: the file must not stay locked)
     }
 
     public void Dispose()

@@ -121,7 +121,7 @@ public partial class MainWindow
         var grid = new DataGrid { BorderThickness = new Thickness(0), SelectionMode = DataGridSelectionMode.Extended };
         var dur = Ui.Find("Dur") as IValueConverter;
         DataGridTextColumn Col(string header, string path, DataGridLength width, string? format = null, IValueConverter? conv = null)
-            => new() { Header = header, Width = width, Binding = new Binding(path) { StringFormat = format, Converter = conv } };
+            => new() { Header = header, Width = width, Binding = new Binding(path, BindingMode.OneWay) { StringFormat = format, Converter = conv } };
         var titleCol = Col("Title", "Title", new DataGridLength(1.4, DataGridLengthUnitType.Star));
         var artistCol = Col("Artist", "Artist", new DataGridLength(1, DataGridLengthUnitType.Star));
         var timeCol = Col("Time", "Duration", new DataGridLength(52), conv: dur);

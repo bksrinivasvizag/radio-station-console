@@ -664,7 +664,7 @@ public partial class MainWindow
 
     private static string Shorten(string s, int max = 48) => s.Length <= max ? s : s[..(max - 1)] + "…";
 
-    private void YtAdd_Click(object? sender, RoutedEventArgs e) => YtAddSelected(next: false, saveOnly: false);
+    private void YtAdd_Click(object? sender, RoutedEventArgs e) => YtAddSelected(next: _settings.YouTubeWhere == "next", saveOnly: false);
     private void YtPlayNext_Click(object? sender, RoutedEventArgs e) => YtAddSelected(next: true, saveOnly: false);
     private void YtSaveOnly_Click(object? sender, RoutedEventArgs e) => YtAddSelected(next: false, saveOnly: true);
 
@@ -672,7 +672,7 @@ public partial class MainWindow
     private void YtGrid_DoubleClick(object? sender, TappedEventArgs e)
     {
         if ((e.Source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true) == null) return;
-        YtAddSelected(next: false, saveOnly: false);
+        YtAddSelected(next: _settings.YouTubeWhere == "next", saveOnly: false);
     }
 
     private void YtAddSelected(bool next, bool saveOnly)
@@ -760,7 +760,7 @@ public partial class MainWindow
         int running = _ytJobs.Count(j => !j.Finished && !j.Waiting), waiting = _ytJobs.Count(j => j.Waiting);
         int saved = _ytJobs.Count(j => j.Finished && j.State.StartsWith("Saved", StringComparison.Ordinal));
         int failed = _ytJobs.Count(j => j.Finished && j.State.StartsWith("Not saved", StringComparison.Ordinal));
-        YtJobsBox.IsVisible = _ytJobs.Count > 0;
+        _vis.SetNeeded(YtJobsBox, _ytJobs.Count > 0);        // (and only when Show / hide shows it)
         var parts = new List<string>();
         if (running + waiting > 0) parts.Add($"{running + waiting} in progress");
         if (saved > 0) parts.Add($"{saved} saved");

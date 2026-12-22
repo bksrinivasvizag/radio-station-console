@@ -108,7 +108,7 @@ public sealed class ScheduleRunner
         get
         {
             var lines = new List<string>();
-            if (_run != null) lines.Add($"{(_run.Begun ? "Playing" : "Coming in")} scheduled “{_run.Title}” ({_run.Label}) on the player's sound card{(_run.EndAt is { } e ? $", until {ScheduledEvent.Clock(e.TimeOfDay)}" : "")}");
+            if (_run != null) lines.Add($"{(!_run.Begun ? "Coming in:" : Halted(_run) ? "Stopped:" : "Playing")} scheduled “{_run.Title}” ({_run.Label}) on the player's sound card{(_run.EndAt is { } e ? $", until {ScheduledEvent.Clock(e.TimeOfDay)}" : "")}");
             foreach (var c in _cards.Values) lines.Add($"Playing scheduled “{c.Title}” ({c.Label}) on {c.CardName}, alongside the music");
             foreach (var c in _overs) lines.Add($"Playing scheduled “{c.Title}” ({c.Label}) over the music");
             return string.Join("\n", lines);
@@ -201,6 +201,12 @@ public sealed class ScheduleRunner
         var tally = new Tally { Event = ev, Label = fire.Label };
         string source = $"Scheduler · {name}";
         var run = _run;
+        if (run != null && Halted(run))
+        {
+            // the scheduled songs were stopped (or paused) by hand: they don't hold this schedule back
+            EndNow(run, $"ended — it was stopped, then “{name}” came", "the music was stopped", forceStop: true);
+            run = null;
+        }
         if (run != null)
         {
             // another schedule while scheduled songs play: its songs follow them (and its end time counts)
@@ -255,6 +261,10 @@ public sealed class ScheduleRunner
         Go(run, playing ? CutFade : 0);
     }
 
+    /// <summary>Its songs had begun, but nothing plays and nothing is about to: Stop, Fade, "Stop at", the sleep timer or Pause.</summary>
+    private bool Halted(MainRun run)
+        => run.Begun && _playlist.GapUntil == null && (_engine.IsPaused || (_engine.Current == null && _playlist.CurrentItem == null));
+
     private void AddSongs(MainRun run, List<Song> songs, int at, string source)
     {
         var items = _playlist.InsertTracksAt(at, songs.Select(s => s.Info!), source, item =>
@@ -278,7 +288,11 @@ public sealed class ScheduleRunner
         run.Begun = true;
         var first = _playlist.Items.FirstOrDefault(i => i.Sched?.RunId == run.Id);
         if (first != null) _playlist.PlayItemWithFade(first, fade);
-        else EndRun(run, "ended: its songs were taken out of the playlist", "", "taken out of the playlist");
+        else
+        {
+            _engine.Current?.FadeTo(1f, TimeSpan.FromSeconds(1), FadeShape.Linear);      // (the fade before its time is undone)
+            EndRun(run, "ended: its songs were taken out of the playlist", "", "taken out of the playlist");
+        }
         StateChanged?.Invoke();
     }
 
@@ -383,6 +397,8 @@ public sealed class ScheduleRunner
     {
         if (item.Sched is { } m && m.From == null) { m.From = DateTime.Now; m.Duration = item.Duration.TotalSeconds; }
         var run = _run;
+        // (the playing song ended during the fade before the time: the playlist went on to the scheduled songs by itself)
+        if (run != null && !run.Begun && item.Sched?.RunId == run.Id) run.Begun = true;
         if (run == null || !run.Begun || item.Sched?.RunId == run.Id) { StateChanged?.Invoke(); return; }
         // the music moved on from the scheduled songs
         bool natural = run.NaturalEnd;
@@ -537,6 +553,12 @@ public sealed class ScheduleRunner
         engine.MasterVolume = c.Level;
         engine.TrackEnded += (v, _) => _ui.Post(_ => { if (v.Tag is ScheduleMark m) m.Position = v.Position.TotalSeconds; }, null);
         engine.PlaybackIdle += () => _ui.Post(_ => { if (_cards.TryGetValue(cardId, out var cur) && cur == c && c.Engine != null && !c.Engine.HasTrack) NextCard(c); }, null);
+        engine.OutputLost += () => _ui.Post(_ =>
+        {
+            if (!_cards.TryGetValue(cardId, out var cur) || cur != c) return;
+            Message?.Invoke($"Schedule “{name}”: its sound card ({cardName}) went away");
+            EndCard(c, "stopped — its sound card went away", "its sound card went away");
+        }, null);
         if (fire.EndAt is { } end) ArmCardEnd(c, end);
         Message?.Invoke($"Scheduled {fire.Label}: “{name}” on {cardName}{(fire.EndAt is { } u ? $" until {ScheduledEvent.Clock(u.TimeOfDay)}" : "")}");
         NextCard(c);

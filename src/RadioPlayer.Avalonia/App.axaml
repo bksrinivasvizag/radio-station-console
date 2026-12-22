@@ -70,6 +70,11 @@
             <SolidColorBrush x:Key="SearchOnBgBrush" Color="#26FF5C5C"/>
             <SolidColorBrush x:Key="ResetBrush" Color="#FFA94D"/>
             <SolidColorBrush x:Key="ResetBgBrush" Color="#1AFFA94D"/>
+            <SolidColorBrush x:Key="PadBrush" Color="#2A3A55"/>
+            <SolidColorBrush x:Key="PillFadeBrush" Color="#FFD43B"/>
+            <SolidColorBrush x:Key="PillCrossBrush" Color="#4DD0E1"/>
+            <SolidColorBrush x:Key="PillGapBrush" Color="#B197FC"/>
+            <SolidColorBrush x:Key="PillStopBrush" Color="#FF8A8A"/>
 
             <!-- ============ fonts ============ -->
             <!-- WPF: "Segoe UI Variable Text, Segoe UI". MAC: the system font (San Francisco on a Mac, Segoe UI on Windows);

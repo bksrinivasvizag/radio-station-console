@@ -80,26 +80,65 @@ public static class BackupService
     public static int StageRestore(string dataDir, string zipPath)
     {
         if (Inspect(zipPath) == null) throw new InvalidDataException("This file is not a backup made by this player.");
+        // unpacked and checked beside it first: the pending folder only ever holds a whole backup
         var pending = Path.Combine(dataDir, PendingFolder);
+        var part = pending + ".part";
         if (Directory.Exists(pending)) Directory.Delete(pending, true);
-        Directory.CreateDirectory(pending);
+        if (Directory.Exists(part)) Directory.Delete(part, true);
+        try
+        {
+            int count = Unpack(zipPath, part);
+            Directory.Move(part, pending);
+            return count;
+        }
+        catch
+        {
+            try { if (Directory.Exists(part)) Directory.Delete(part, true); } catch { /* cleared next time */ }
+            throw;
+        }
+    }
+
+    /// <summary>Unpacks the known files of a backup into <paramref name="folder"/>; throws when any of them is damaged.</summary>
+    private static int Unpack(string zipPath, string folder)
+    {
+        Directory.CreateDirectory(folder);
         int count = 0;
-        var root = Path.GetFullPath(pending) + Path.DirectorySeparatorChar;
+        var root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
         using var zip = ZipFile.OpenRead(zipPath);
         foreach (var entry in zip.Entries)
         {
             if (entry.FullName == MarkerName || entry.Name.Length == 0) continue;
-            var target = Path.GetFullPath(Path.Combine(pending, entry.FullName));
+            var target = Path.GetFullPath(Path.Combine(folder, entry.FullName));
             if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))     // "../" tricks: never write outside the pending folder
                 throw new InvalidDataException("The backup contains an unsafe file name.");
             if (!IsKnown(entry.FullName)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             entry.ExtractToFile(target, overwrite: true);
+            if (Crc32Of(target) != entry.Crc32) throw new InvalidDataException($"The backup is damaged ({entry.FullName}).");
             count++;
         }
-        if (count == 0) { Directory.Delete(pending, true); throw new InvalidDataException("The backup is empty."); }
+        if (count == 0) throw new InvalidDataException("The backup is empty.");
         return count;
     }
+
+    /// <summary>The check sum a zip file keeps of each file (.NET does not compare it when it unpacks).</summary>
+    private static uint Crc32Of(string file)
+    {
+        uint crc = 0xFFFFFFFF;
+        var buffer = new byte[1 << 16];
+        using var s = File.OpenRead(file);
+        int n;
+        while ((n = s.Read(buffer, 0, buffer.Length)) > 0)
+            for (int i = 0; i < n; i++) crc = CrcTable[(crc ^ buffer[i]) & 0xFF] ^ (crc >> 8);
+        return ~crc;
+    }
+
+    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(i =>
+    {
+        uint c = (uint)i;
+        for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1;
+        return c;
+    }).ToArray();
 
     private static bool IsKnown(string entryName)
     {
@@ -123,27 +162,46 @@ public static class BackupService
         {
             var safety = Path.Combine(dataDir, $"before-restore-{DateTime.Now:yyyyMMdd-HHmmss}{Extension}");
             Create(dataDir, safety, appName);
-
-            foreach (var name in IncludedFiles)
+            try { Replace(dataDir, pending); }
+            catch
             {
-                var current = Path.Combine(dataDir, name);
-                if (File.Exists(current)) File.Delete(current);
-            }
-            var logs = Path.Combine(dataDir, DayLogFolder);
-            if (Directory.Exists(logs)) foreach (var f in Directory.EnumerateFiles(logs, "*.json")) File.Delete(f);
-
-            foreach (var file in Directory.EnumerateFiles(pending, "*", SearchOption.AllDirectories))
-            {
-                var rel = Path.GetRelativePath(pending, file);
-                var dest = Path.Combine(dataDir, rel);
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                File.Move(file, dest, overwrite: true);
+                // (a file in use, a full disk…) half of each would be worse than either: what was there goes back
+                var back = pending + ".undo";
+                try
+                {
+                    if (Directory.Exists(back)) Directory.Delete(back, true);
+                    Unpack(safety, back);
+                    Replace(dataDir, back);
+                }
+                catch { /* the before-restore backup still has it all */ }
+                finally { try { if (Directory.Exists(back)) Directory.Delete(back, true); } catch { } }
+                throw;
             }
             return true;
         }
         finally
         {
             try { Directory.Delete(pending, true); } catch { /* leftover is harmless: it is cleared next time */ }
+        }
+    }
+
+    /// <summary>The data files become the ones in <paramref name="from"/> (files that are not in it go).</summary>
+    private static void Replace(string dataDir, string from)
+    {
+        foreach (var name in IncludedFiles)
+        {
+            var current = Path.Combine(dataDir, name);
+            if (File.Exists(current)) File.Delete(current);
+            if (File.Exists(current + SafeFile.BackupSuffix)) File.Delete(current + SafeFile.BackupSuffix);     // (the last good copy of the old data)
+        }
+        var logs = Path.Combine(dataDir, DayLogFolder);
+        if (Directory.Exists(logs)) foreach (var f in Directory.EnumerateFiles(logs, "*.json")) File.Delete(f);
+
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var dest = Path.Combine(dataDir, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            File.Move(file, dest, overwrite: true);
         }
     }
 }
