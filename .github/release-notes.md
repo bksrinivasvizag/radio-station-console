@@ -1,4 +1,31 @@
-## What's new in 1.1.3
+## What's new in 1.1.4
+
+More of your songs and schedules on the screen, for Windows and Mac. Players with 1.1.1 or later find this version by themselves
+(Settings › Updates) and install it when they are closed.
+
+**Library folders**
+- The folders are a tree now, with the folders inside them and the number of songs in each, as in BK Audio Player.
+- A folder you add shows its subfolders as soon as its files are found, and its songs are read at once; the first songs appear while
+  the rest is still being read. A folder taken out stops being read.
+- **Mac:** a folder is no longer listed twice because of a "/" at its end, and the player says so when macOS does not let it read a folder.
+
+**More room**
+- The number of songs, with their average length, stands beside "Library folders", and "Colour by" beside "Add to playlist": the
+  song list gets those rows.
+- Help lines are behind a small ⓘ beside the title: point at it, or click it. Warnings and counts stay on the screen.
+- The playlist's buttons fit in one row, the jingle pads fill their box, and Favourites, Recent and Most played have their search box
+  beside the title. Settings pages are shorter.
+- Without a day log, the list of schedules has the whole Scheduler tab.
+
+**Easier to read**
+- Small letters are brighter in every theme, and counts have a light colour of their own.
+
+**Scheduler list**
+- Play, Edit and Delete show in each row without scrolling sideways in a full-size window. "Next" says "18:30" for today and
+  "Thu 07:00" for another day.
+- **Windows:** the small arrow that opens a schedule's details is visible again, and text boxes are no longer higher than needed.
+
+## New in 1.1.3
 
 A large round of fixes, for Windows and Mac. Players with 1.1.0 did not start; those with 1.1.1 or 1.1.2 find this version by
 themselves (Settings › Updates) and install it when they are closed.

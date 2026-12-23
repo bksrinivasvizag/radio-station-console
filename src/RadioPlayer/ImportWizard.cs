@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -173,8 +174,8 @@ public sealed class ImportWizard
     {
         Detach(_folder, _kind);
         var p = new StackPanel();
-        p.Children.Add(CategoryUi.Help("Adds the audio files of a folder and its subfolders to the library. Tracks already in the library keep their categories and settings.", 0));
-        p.Children.Add(CategoryUi.Section("Folder", 16));
+        p.Children.Add(CategoryUi.Section("Folder", 4));
+        Info.AddTo(p, "Adds the audio files of a folder and its subfolders to the library. Tracks already in the library keep their categories and settings.");
         var browse = Ui.Button("Browse…", (_, _) =>
         {
             var dlg = new OpenFolderDialog();
@@ -188,10 +189,10 @@ public sealed class ImportWizard
         row.Children.Add(_folder);
         p.Children.Add(row);
         p.Children.Add(CategoryUi.Section("What are these files?"));
+        Info.AddTo(p, "Songs have four category lists (Settings › Categories); jingles, sweepers and voice tracks have one list each.");
         _kind.HorizontalAlignment = HorizontalAlignment.Left;
         _kind.MinWidth = 180;
         p.Children.Add(_kind);
-        p.Children.Add(CategoryUi.Help("Songs have four category lists (Settings › Categories); jingles, sweepers and voice tracks have one list each."));
         return p;
     }
 
@@ -327,8 +328,9 @@ public sealed class ImportWizard
         Detach(_auto, _bookmark, _skip);
         if (!LibraryDialogs.Hidden(LibraryDialogs.OptImportAuto))
         {
+            _auto.Margin = new Thickness(0, 4, 0, 0);
             p.Children.Add(_auto);
-            p.Children.Add(CategoryUi.Help("Not ticked: AUTO and the clocks never pick the new tracks; they can be played by hand.", 2));
+            Info.AddTo(p, "Not ticked: AUTO and the clocks never pick the new tracks; they can be played by hand.");
         }
         if (!LibraryDialogs.Hidden(LibraryDialogs.OptImportBookmark)) p.Children.Add(_bookmark);
         if (!LibraryDialogs.Hidden(LibraryDialogs.OptImportSkip)) p.Children.Add(_skip);

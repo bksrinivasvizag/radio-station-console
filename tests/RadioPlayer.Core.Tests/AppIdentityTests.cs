@@ -61,6 +61,18 @@ public class ThemePaletteTests
             Assert.True(Contrast(t.Text, t.Bg) >= 7, $"{t.Name}: text on background is too faint");
     }
 
+    [Fact]
+    public void Small_letters_and_counts_are_easy_to_read_in_every_theme()
+    {
+        foreach (var t in ThemePalette.All)
+        {
+            Assert.Matches(Hex, t.Info);
+            Assert.True(Contrast(t.Muted, t.Panel) >= 7, $"{t.Name}: small letters are too faint");
+            Assert.True(Contrast(t.Info, t.Panel) >= 5.5 && Contrast(t.Info, t.Panel2) >= 5.5, $"{t.Name}: counts are too faint");
+            Assert.True(Contrast(t.Text, t.Panel) > Contrast(t.Muted, t.Panel), $"{t.Name}: the main words must stay the clearest");
+        }
+    }
+
     private static double Contrast(string a, string b)
     {
         double L(string hex)

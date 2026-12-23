@@ -217,7 +217,23 @@ public sealed class AppSettings
 
     public static AppSettings Load()
     {
-        return RadioPlayer.Core.Services.SafeFile.Load(FilePath, "The settings", s => JsonSerializer.Deserialize<AppSettings>(s, Json)) ?? new AppSettings();
+        var s = RadioPlayer.Core.Services.SafeFile.Load(FilePath, "The settings", s => JsonSerializer.Deserialize<AppSettings>(s, Json)) ?? new AppSettings();
+        s.TidyFolders();
+        return s;
+    }
+
+    /// <summary>
+    /// Library folders without a "/" at their end: the Mac's folder window gives one ("/Volumes/Music/"), so the same folder could be
+    /// in the list twice. What is remembered about them (unticked, open in the tree, shown in the list) follows.
+    /// </summary>
+    public void TidyFolders()
+    {
+        static string Tidy(string f) => Path.TrimEndingDirectorySeparator(f);
+        LibraryFolders = LibraryFolders.Select(Tidy).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        LibraryUntickedFolders = LibraryUntickedFolders.Select(Tidy).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        LibraryExpanded = LibraryExpanded.Select(x => x.LastIndexOf('|') is >= 0 and var at ? Tidy(x[..at]) + x[at..] : x)
+                                         .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (LibraryScope.StartsWith("folder:", StringComparison.Ordinal)) LibraryScope = "folder:" + Tidy(LibraryScope[7..]);
     }
 
     public void Save()

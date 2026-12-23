@@ -832,7 +832,7 @@ public partial class MainWindow
         ToolTip.SetTip(add, "Record at set times: the Recorder starts by itself, and stops after a number of minutes or at a time");
         DockPanel.SetDock(add, Dock.Right);
         head.Children.Add(add);
-        head.Children.Add(Muted("The Recorder starts and stops by itself at these times. What it records from, the format and the folder are in Settings › Recording."));
+        head.Children.Add(Info.Beside(Ui.Caption("Recording schedules", topMargin: 6), "The Recorder starts and stops by itself at these times. What it records from, the format and the folder are in Settings › Recording."));
         root.Children.Add(head);
         _rsList = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         root.Children.Add(_rsList);
@@ -932,7 +932,7 @@ public partial class MainWindow
         var nameBox = new TextBox { Text = it.Name, MaxLength = 60 };
         ToolTip.SetTip(nameBox, "For example: Murli class");
         root.Children.Add(Ui.Row("Name", nameBox, 90));
-        root.Children.Add(Note("The name it has in the lists. What it records from, the format and the folder are in Settings › Recording."));
+        Info.AddTo(root, "The name it has in the lists. What it records from, the format and the folder are in Settings › Recording.");
 
         // file name
         root.Children.Add(Ui.Caption("File name", topMargin: 12));
@@ -971,7 +971,7 @@ public partial class MainWindow
         timeLine.Children.Add(Muted("Start  "));
         foreach (var el in new Control[] { startBox, stopKind, minBox, minLabel, untilBox, addTime }) timeLine.Children.Add(el);
         root.Children.Add(timeLine);
-        root.Children.Add(Note("Each time has its own stop: after a number of minutes, at a time of the clock, or not by itself. Add as many times as you need."));
+        Info.AddTo(root, "Each time has its own stop: after a number of minutes, at a time of the clock, or not by itself. Add as many times as you need.");
 
         // days
         root.Children.Add(Ui.Caption("Record on", topMargin: 12));
@@ -1005,7 +1005,7 @@ public partial class MainWindow
 
         var enabled = new CheckBox { Content = "This recording schedule is on", IsChecked = it.Enabled, Margin = new Thickness(0, 12, 0, 0) };
         root.Children.Add(enabled);
-        root.Children.Add(Note("If a recording is already running when its time comes, that recording goes on: a marker with this schedule’s name is placed in it, and it is not stopped by the schedule. The player must be running. A time that stops by itself also starts late — if the player is started after its time, it records what is left."));
+        Info.AddTo(root, "If a recording is already running when its time comes, that recording goes on: a marker with this schedule’s name is placed in it, and it is not stopped by the schedule. The player must be running. A time that stops by itself also starts late — if the player is started after its time, it records what is left.");
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), IsVisible = false };
         problem.SetResourceReference(TextBlock.ForegroundProperty, "WarnBrush");
         root.Children.Add(problem);

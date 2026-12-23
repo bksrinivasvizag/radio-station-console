@@ -172,7 +172,7 @@ public partial class EventEditorWindow : Window
         root.Children.Add(line);
         foreach (var box in new[] { _at, _until })
             box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { AddTime(); e.Handled = true; } };
-        root.Children.Add(Note("“until” is optional: the scheduled songs stop at that time, then what you choose below. A YouTube live needs it; until then it reconnects by itself if it drops. Add as many times as you need."));
+        Info.AddTo(root, "“until” is optional: the scheduled songs stop at that time, then what you choose below. A YouTube live needs it; until then it reconnects by itself if it drops. Add as many times as you need.");
 
         // ---- days
         root.Children.Add(Ui.Caption("Play on", topMargin: 14));
@@ -215,7 +215,6 @@ public partial class EventEditorWindow : Window
         _card.SelectionChanged += (_, _) => Render();
         _cardPart.Children.Add(_card);
         _volRow = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-        _volRow.Children.Add(Note("Another card plays them alongside the music, with its own volume:"));
         var volLine = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
         volLine.Children.Add(Muted("Volume  "));
         _vol = new Slider { Minimum = 0, Maximum = 100, Value = Result.Volume, Width = 220, IsSnapToTickEnabled = true, TickFrequency = 1, VerticalAlignment = VerticalAlignment.Center };
@@ -224,12 +223,15 @@ public partial class EventEditorWindow : Window
         volLine.Children.Add(_vol);
         volLine.Children.Add(_volText);
         _volRow.Children.Add(volLine);
+        Info.AddTo(_volRow, "Another card plays them alongside the music, with its own volume.");
         _cardPart.Children.Add(_volRow);
         root.Children.Add(_cardPart);
 
         // ---- how it starts
         _howPart = new StackPanel();
         _howPart.Children.Add(Ui.Caption("How it starts", topMargin: 14));
+        Info.AddTo(_howPart, "The scheduled songs are shown in amber in the playlist, and each leaves the playlist when it has played.");
+        var howRow = new WrapPanel();
         foreach (var (k, label, tip) in new[]
                  {
                      (ScheduleStart.Cut, "At its time — the music fades out", "The playing song fades out at the time (or from the seconds chosen below) and the scheduled songs play"),
@@ -237,22 +239,23 @@ public partial class EventEditorWindow : Window
                      (ScheduleStart.Over, "Over the music (it goes quieter)", "Like a jingle: the music goes quieter while it plays, then comes back"),
                  })
         {
-            var rb = new RadioButton { Content = label, ToolTip = tip, GroupName = "schStart", Margin = new Thickness(0, 0, 0, 4), IsChecked = Result.Start == k };
+            var rb = new RadioButton { Content = label, ToolTip = tip, GroupName = "schStart", Margin = new Thickness(0, 0, 16, 2), IsChecked = Result.Start == k };
             rb.Checked += (_, _) => Render();
             _start[k] = rb;
-            _howPart.Children.Add(rb);
+            howRow.Children.Add(rb);
         }
+        _howPart.Children.Add(howRow);
         root.Children.Add(_howPart);
         _fade = new CheckBox { Content = "Before its time, fade the playing song out — starting", IsChecked = Result.FadeBefore > 0, VerticalAlignment = VerticalAlignment.Center };
         _fade.Click += (_, _) => Render();
-        _fadeSecs = new TextBox { Width = 48, Text = (Result.FadeBefore > 0 ? Result.FadeBefore : 10).ToString(CultureInfo.InvariantCulture), TextAlignment = TextAlignment.Center, Margin = new Thickness(6, 0, 6, 0),
+        _fadeSecs = new TextBox { VerticalAlignment = VerticalAlignment.Center, Width = 48, Text = (Result.FadeBefore > 0 ? Result.FadeBefore : 10).ToString(CultureInfo.InvariantCulture), TextAlignment = TextAlignment.Center, Margin = new Thickness(6, 0, 6, 0),
                                   ToolTip = $"1 to {ScheduledEvent.FadeBeforeMax} seconds" };
         _fadeRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         _fadeRow.Children.Add(_fade);
         _fadeRow.Children.Add(_fadeSecs);
-        _fadeRow.Children.Add(Muted("seconds before (the scheduled songs then start exactly at the time)"));
+        _fadeRow.Children.Add(Muted("seconds before"));
         root.Children.Add(_fadeRow);
-        root.Children.Add(Note("The scheduled songs are shown in amber in the playlist, and each leaves the playlist when it has played."));
+        Info.AddTo(root, "The scheduled songs then start exactly at the time.");
 
         // ---- after
         _afterPart = new StackPanel();
@@ -303,7 +306,6 @@ public partial class EventEditorWindow : Window
     private StackPanel BuildSongs()
     {
         var box = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
-        box.Children.Add(Note("They play one after another."));
         _songList = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
         box.Children.Add(_songList);
 
@@ -351,11 +353,11 @@ public partial class EventEditorWindow : Window
             _paste.KeyDown += (_, e) => { if (e.Key == Key.Enter) { _ = AddPastedAsync(); e.Handled = true; } };
             row.Children.Add(WithHint(_paste, "Or paste a YouTube link — a video, a playlist, or a channel's live page (…/live)"));
             box.Children.Add(row);
+            Info.AddTo(box, "The songs play one after another. Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.");
         }
         _pasteNote = Note("");
         _pasteNote.Visibility = Visibility.Collapsed;
         box.Children.Add(_pasteNote);
-        box.Children.Add(Note("Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out."));
         return box;
     }
 
@@ -390,7 +392,7 @@ public partial class EventEditorWindow : Window
         order.Children.Add(_random);
         order.Children.Add(_byName);
         box.Children.Add(order);
-        box.Children.Add(Note("No song plays again until every song in the folder (and its subfolders) has played. Songs added to the folder join in. A skipped time uses up no song."));
+        Info.AddTo(box, "No song plays again until every song in the folder (and its subfolders) has played. Songs added to the folder join in. A skipped time uses up no song.");
 
         var roundRow = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
         _restart = Ui.Button("Start the round again", (_, _) => _ = RestartAsync());

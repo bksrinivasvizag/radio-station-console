@@ -286,18 +286,15 @@ public sealed class SchedulerService : IDisposable
         return $"{start}, {after}";
     }
 
-    /// <summary>"next 07:00", "tomorrow 07:00", "Mon 07:00", "done", "off".</summary>
+    /// <summary>The words in the list's narrow "Next" column: "07:00" (today), "Mon 07:00", "done", "off" (this one, or the whole Scheduler).</summary>
     public string NextWords(ScheduledEvent ev, DateTime now)
     {
         if (ev.Repeat == ScheduleRepeat.Date && ev.Date?.Date < now.Date) return "done";
-        if (!ev.Enabled) return "off";
-        if (!On) return "Scheduler off";
+        if (!ev.Enabled || !On) return "off";
         var n = NextRun(ev, now);
         if (n == null) return ev.Repeat == ScheduleRepeat.Date ? "done" : "—";
         string t = ScheduledEvent.Clock(n.Value.TimeOfDay);
-        if (n.Value.Date == now.Date) return $"next {t}";
-        if (n.Value.Date == now.Date.AddDays(1)) return $"tomorrow {t}";
-        return $"{n.Value:ddd} {t}";
+        return n.Value.Date == now.Date ? t : $"{n.Value:ddd} {t}";
     }
 
     /// <summary>The plain-words description of a schedule (its row opened in the Scheduler).</summary>

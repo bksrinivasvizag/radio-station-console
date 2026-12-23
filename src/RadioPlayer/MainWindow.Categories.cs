@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -38,7 +39,7 @@ public partial class MainWindow
         CategoriesHost.Children.Add(grid);
 
         CategoriesHost.Children.Add(CategoryUi.Section("Jingles, sweepers and voice tracks", 14));
-        CategoriesHost.Children.Add(CategoryUi.Help("One list per kind. A jingle can be in several categories. Right-click a value to rename it, give it a colour or delete it.", 0));
+        Info.AddTo(CategoriesHost, "One list per kind. A jingle can be in several categories. Right-click a value to rename it, give it a colour or delete it.");
         foreach (var kind in CategoryUi.ElementKinds)
             CategoriesHost.Children.Add(BuildKindRow(kind, cats.Where(c => c.Kind == kind).ToList(), counts));
     }

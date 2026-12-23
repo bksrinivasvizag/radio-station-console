@@ -38,6 +38,7 @@ public static class ThemeManager
         Brush(res, "BgBrush", bg); Brush(res, "PanelBrush", panel); Brush(res, "Panel2Brush", panel2); Brush(res, "HoverBrush", hover);
         Brush(res, "BorderBrush", border); Brush(res, "TextBrush", text); Brush(res, "MutedBrush", muted);
         Brush(res, "AccentBrush", accent); Brush(res, "OnAccentBrush", onAccent); Brush(res, "Accent2Brush", accent2);
+        Brush(res, "InfoBrush", C(p.Info));               // counts and the ⓘ icons
         Brush(res, "DangerBrush", danger); Brush(res, "WarnBrush", warn); Brush(res, "OnAirRowBrush", onAir); Brush(res, "SelectedRowBrush", selected);
 
         // BK Audio Player's "on" colours, so something that is switched on is seen at once (darker shades on the light theme):

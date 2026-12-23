@@ -198,6 +198,8 @@ public sealed class ImportOptions
     public bool SkipKnown { get; set; }
     /// <summary>Only these files (null = every audio file of the folders).</summary>
     public IReadOnlyCollection<string>? OnlyFiles { get; set; }
+    /// <summary>Told (on the scan's thread) which audio files a folder holds, before their tags are read, which can take long.</summary>
+    public Action<string, IReadOnlyCollection<string>>? Listed { get; set; }
 }
 
 public enum MatchMode

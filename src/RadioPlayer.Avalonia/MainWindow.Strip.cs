@@ -275,12 +275,12 @@ public partial class MainWindow
         if (log == null || log.Entries.Count == 0)
         {
             AutoTodayList.ItemsSource = null;
-            AutoTodayEmpty.IsVisible = true;
-            AutoTodayNote.Text = _auto.Enabled ? "AUTO ON" : "AUTO off";
+            ShowAutoToday(false);
+            AutoTodayNote.Text = $"no day log · AUTO {(_auto.Enabled ? "ON" : "off")}";
             return;
         }
 
-        AutoTodayEmpty.IsVisible = false;
+        ShowAutoToday(true);
         int hourNow = DateTime.Now.Hour;
         IBrush accent = Res("AccentBrush"), accent2 = Res("Accent2Brush"), muted = Res("MutedBrush"), panel2 = Res("Panel2Brush"), none = Brushes.Transparent;
         var rows = log.Entries.GroupBy(x => x.Hour).OrderBy(g => g.Key).Select(g =>
@@ -294,6 +294,14 @@ public partial class MainWindow
         }).ToList();
         AutoTodayList.ItemsSource = rows;
         AutoTodayNote.Text = $"{rows.Count} hours · AUTO {(_auto.Enabled ? "ON" : "off")}";
+    }
+
+    /// <summary>Today's hours take part of the Scheduler tab only when there are any: without a day log the schedules have all of it.</summary>
+    private void ShowAutoToday(bool any)
+    {
+        var row = SchedulerPanel.RowDefinitions[4];
+        row.MinHeight = any ? 80 : 0;
+        row.Height = any ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
     }
 
     // =================================================================== remote button

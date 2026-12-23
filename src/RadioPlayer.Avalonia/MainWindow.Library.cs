@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using RadioPlayer.Core.Models;
+using RadioPlayer.Core.Services;
 
 namespace RadioPlayer;
 
@@ -47,15 +48,11 @@ public partial class MainWindow
         public double Fade => On ? 1 : 0.5;
     }
 
-    /// <summary>A folder of the tree with the songs under it.</summary>
-    private sealed class TreeNode
-    {
-        public string Name = "", Key = "";
-        public int Count;
-        public readonly SortedDictionary<string, TreeNode> Kids = new(StringComparer.CurrentCultureIgnoreCase);
-    }
-
-    private Dictionary<string, TreeNode> _folderTrees = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, LibraryFolder> _folderTrees = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The library folders whose songs are being read now (or wait for their turn), and what stops it.</summary>
+    private readonly Dictionary<string, CancellationTokenSource> _reading = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The files found in those folders: the tree shows them at once, before their songs are in the library.</summary>
+    private readonly Dictionary<string, IReadOnlyCollection<string>> _listed = new(StringComparer.OrdinalIgnoreCase);
     private int _treeBuiltCount = -1;
     private Point _ftDownAt;
     private FolderNode? _ftPressed;
@@ -116,7 +113,7 @@ public partial class MainWindow
             return;
         }
         string name = coll.Length > 0 ? CollName(coll) : Path.GetFileName(folder.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : folder;
-        LibraryScopeChip.Content = $"in {name}  ✕";
+        LibraryScopeChip.Content = $"in {(name.Length > 24 ? name[..23].TrimEnd() + "…" : name)}  ✕";       // (its row also holds the count and two buttons)
         ToolTip.SetTip(LibraryScopeChip, (coll.Length > 0 ? $"Showing {name.ToLowerInvariant()}" : $"Showing the songs in {folder}") + " — click to show all songs again");
         LibraryScopeChip.IsVisible = true;
     }
@@ -126,35 +123,15 @@ public partial class MainWindow
     /// <summary>Reads the songs of the library again for the counts (after a scan, an import, a folder added or removed).</summary>
     private void ReloadFolderTree()
     {
-        var roots = LibraryRoots.ToList();
-        var trees = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in roots) trees[r] = new TreeNode { Name = r };
+        IEnumerable<string> songs = Array.Empty<string>();
         try
         {
             var paths = _library.AllPaths();
             _treeBuiltCount = paths.Count;
-            foreach (var p in paths)
-                foreach (var root in roots)
-                {
-                    var prefix = root.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
-                    if (!p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-                    var node = trees[root];
-                    node.Count++;
-                    var dir = Path.GetDirectoryName(p.Substring(prefix.Length)) ?? "";
-                    foreach (var part in dir.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        if (!node.Kids.TryGetValue(part, out var kid))
-                        {
-                            kid = new TreeNode { Name = part, Key = node.Key.Length == 0 ? part : node.Key + "/" + part };
-                            node.Kids[part] = kid;
-                        }
-                        node = kid;
-                        node.Count++;
-                    }
-                }
+            songs = _listed.Count == 0 ? paths : paths.Concat(_listed.Values.SelectMany(f => f)).Distinct(StringComparer.OrdinalIgnoreCase);
         }
         catch { /* the library cannot be read now: the folders show without counts */ }
-        _folderTrees = trees;
+        _folderTrees = LibraryFolderTree.Build(LibraryRoots, songs);
     }
 
     /// <summary>The songs in the library changed in number since the tree was built: build it again.</summary>
@@ -184,14 +161,14 @@ public partial class MainWindow
             bool on = !_settings.LibraryUntickedFolders.Contains(root, StringComparer.OrdinalIgnoreCase);
             bool missing = !Directory.Exists(root);
             _folderTrees.TryGetValue(root, out var tree);
-            bool has = tree != null && tree.Kids.Count > 0;
+            bool has = tree != null && tree.Folders.Count > 0;
             bool open = has && _settings.LibraryExpanded.Contains(root + "|", StringComparer.OrdinalIgnoreCase);
             var name = Path.GetFileName(root.TrimEnd('\\', '/'));
             rows.Add(new FolderNode
             {
                 Root = root, Name = string.IsNullOrEmpty(name) ? root : name, IsTop = true, On = on, HasChildren = has, IsOpen = open,
                 Sub = missing ? "Not found — is the drive connected?" : root,
-                Count = tree?.Count ?? 0, CountText = missing ? "!" : (tree?.Count ?? 0).ToString(),
+                Count = tree?.Count ?? 0, CountText = missing ? "!" : _reading.ContainsKey(root) && !_listed.ContainsKey(root) ? "…" : (tree?.Count ?? 0).ToString(),
                 IsScoped = string.Equals(scopeFolder, root, StringComparison.OrdinalIgnoreCase),
                 Tip = $"{root}\nClick to see only this folder's songs · drag it to the playlist · right-click for more",
             });
@@ -202,11 +179,11 @@ public partial class MainWindow
         UpdateScopeChip();
     }
 
-    private void AddSubRows(List<FolderNode> rows, string root, TreeNode node, int depth, bool on, string scopeFolder)
+    private void AddSubRows(List<FolderNode> rows, string root, LibraryFolder node, int depth, bool on, string scopeFolder)
     {
-        foreach (var kid in node.Kids.Values)
+        foreach (var kid in node.Folders)
         {
-            bool has = kid.Kids.Count > 0;
+            bool has = kid.Folders.Count > 0;
             bool open = has && _settings.LibraryExpanded.Contains(root + "|" + kid.Key, StringComparer.OrdinalIgnoreCase);
             var full = Path.Combine(root, kid.Key.Replace('/', Path.DirectorySeparatorChar));
             rows.Add(new FolderNode
@@ -281,16 +258,94 @@ public partial class MainWindow
     private async Task RescanFolder(string root)
     {
         if (!Directory.Exists(root)) { SetStatus($"“{root}” is not found — is the drive connected?", true); return; }
-        var progress = new Progress<string>(f => LibraryStatus.Text = "Scanning… " + Path.GetFileName(f));
-        try
+        await ReadFolders(new[] { root });
+    }
+
+    private static string FolderTitle(string root) => Path.GetFileName(root.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : root;
+
+    /// <summary>
+    /// Reads the songs of library folders into the library, one folder after the other. The tree shows a folder's subfolders as soon as
+    /// its files are found; reading the songs themselves goes on after that. <paramref name="quiet"/>: nobody asked for it (at the start).
+    /// </summary>
+    private async Task ReadFolders(IEnumerable<string> folders, bool quiet = false)
+    {
+        var roots = folders.Where(r => !_reading.ContainsKey(r) && Directory.Exists(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (roots.Count == 0)
         {
-            SetStatus($"Scanning {root}…");
-            int changed = await _library.ScanAsync(new[] { root }, progress);
-            SetStatus($"Rescanned {Path.GetFileName(root.TrimEnd('\\', '/'))}: {changed} song(s) added, updated or removed.");
+            if (!quiet) SetStatus(_reading.Count > 0 ? "The songs are being read already." : "The library folders are not found — is the drive connected?", _reading.Count == 0);
+            return;
         }
-        catch (Exception ex) { SetStatus("Scan failed: " + ex.Message, true); }
-        RefreshFolderChecks();
-        RunSearch();
+        foreach (var root in roots) _reading[root] = new CancellationTokenSource();
+        ShowFolderRows();
+        int all = 0;
+        foreach (var root in roots)
+        {
+            var stop = _reading[root].Token;
+            string name = FolderTitle(root);
+            bool first = !_folderTrees.TryGetValue(root, out var before) || before.Count == 0;       // (none of its songs is known yet)
+            int found = 0, read = 0;
+            long shownAt = 0;
+            var listed = new Progress<IReadOnlyCollection<string>>(files =>
+            {
+                if (!_reading.ContainsKey(root)) return;
+                _listed[root] = files;
+                string open = root + "|";
+                if (first && files.Count > 0 && !_settings.LibraryExpanded.Contains(open, StringComparer.OrdinalIgnoreCase))
+                {
+                    _settings.LibraryExpanded.Add(open);            // (a new folder shows its subfolders)
+                    _settings.Save();
+                }
+                RefreshFolderChecks();
+            });
+            var progress = new Progress<string>(f =>
+            {
+                read++;
+                if (!_reading.ContainsKey(root)) return;
+                if (LibraryGrid.ItemsSource is not System.Collections.ICollection { Count: > 0 } && Environment.TickCount64 - shownAt > 3000)       // (the first songs show while the rest is read)
+                {
+                    shownAt = Environment.TickCount64;
+                    RunSearch();
+                }
+                LibraryStatus.Text = (first && found > 0 ? $"Reading songs… {read} of {found} · " : $"Reading songs… {read} · ") + Path.GetFileName(f);
+            });
+            try
+            {
+                if (!quiet || first) SetStatus($"Reading the songs of “{name}”…");
+                int changed = await _library.ScanAsync(new[] { root }, new ImportOptions
+                {
+                    Listed = (_, files) => { found = files.Count; ((IProgress<IReadOnlyCollection<string>>)listed).Report(files); },
+                }, progress, stop);
+                all += changed;
+                if (found > 0) SetStatus($"“{name}”: {changed} song(s) added, updated or removed.");
+                else if (!await Task.Run(() => LibraryService.CanRead(root)))
+                    SetStatus(Ui.IsMac
+                        ? $"macOS does not let the player read “{name}”. Allow it in System Settings › Privacy & Security › Files & Folders, then press the round arrow beside the folder."
+                        : $"“{name}” cannot be read: Windows does not allow it, or the drive went away.", true);
+                else if (!quiet) SetStatus($"No songs were found in “{name}”.", true);
+            }
+            catch (OperationCanceledException) { /* the folder was taken out of the library meanwhile */ }
+            catch (Exception ex) { SetStatus($"The songs of “{name}” could not be read: {ex.Message}", true); }
+            _reading.Remove(root);
+            _listed.Remove(root);
+            RefreshFolderChecks();
+            RunSearch();
+        }
+        if (roots.Count > 1 && all > 0) SetStatus($"Library scan finished: {all} song(s) added, updated or removed.");
+    }
+
+    /// <summary>At the start: folders none of whose songs is in the library yet (added, but never read).</summary>
+    private void ReadNewFolders()
+    {
+        var never = LibraryRoots.Where(r => !_folderTrees.TryGetValue(r, out var t) || t.Count == 0).ToList();
+        if (never.Count > 0) _ = ReadFolders(never, quiet: true);
+    }
+
+    /// <summary>Stops reading a folder that is taken out of the library, and waits until nothing more is written.</summary>
+    private async Task StopReading(string root)
+    {
+        if (!_reading.TryGetValue(root, out var stop)) return;
+        stop.Cancel();
+        while (_reading.ContainsKey(root)) await Task.Delay(50);
     }
 
     private void FolderRemove_Click(object? sender, RoutedEventArgs e)
@@ -299,15 +354,20 @@ public partial class MainWindow
     }
 
     /// <summary>Takes a folder out of the library: its songs leave the song list (the files on the disk stay).</summary>
-    private void RemoveLibraryFolder(FolderNode node)
+    private async void RemoveLibraryFolder(FolderNode node)
     {
         string root = node.Root;
         var prefix = root.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
         var paths = _library.AllPaths().Where(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
         if (!Ui.Confirm(this, $"Remove “{node.Name}” from the library?\n\n{root}\n\n" +
                               (paths.Count > 0 ? $"Its {paths.Count} song(s) leave the library, with their categories and settings. " : "") +
-                              "The files on the disk are not deleted. Add the folder again (and Rescan) to bring the songs back."))
+                              "The files on the disk are not deleted. Add the folder again to bring the songs back."))
             return;
+        if (_reading.ContainsKey(root))
+        {
+            await StopReading(root);
+            paths = _library.AllPaths().Where(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
         if (paths.Count > 0) _library.Delete(paths);
         FolderList.ItemsSource = LibraryRoots.Where(f => !string.Equals(f, root, StringComparison.OrdinalIgnoreCase)).ToList();
         _settings.LibraryUntickedFolders.RemoveAll(f => string.Equals(f, root, StringComparison.OrdinalIgnoreCase));

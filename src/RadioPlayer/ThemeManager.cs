@@ -31,6 +31,7 @@ public static class ThemeManager
         Set(res, "AccentBrush", p.Accent);
         Set(res, "OnAccentBrush", IsLight(Parse(p.Accent)) ? "#08140F" : "#FFFFFF");     // text on accent-coloured buttons
         Set(res, "Accent2Brush", p.Accent2);
+        Set(res, "InfoBrush", p.Info);                     // counts and the ⓘ icons
         Set(res, "DangerBrush", p.Danger);
         Set(res, "WarnBrush", p.Warn);
         Set(res, "OnAirRowBrush", p.OnAirRow);

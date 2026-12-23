@@ -92,6 +92,7 @@ public sealed class Icon : FrameworkElement
         ["playNext"] = new[] { "s|M3 6h12M3 12h8M3 18h8", "b|M15 12v8l6-4z" },
         ["top"] = new[] { "s|M5 4h14", "s|M12 20V9", "s|M7 13l5-5 5 5" },
         ["bottom"] = new[] { "s|M5 20h14", "s|M12 4v11", "s|M7 11l5 5 5-5" },
+        ["info"] = new[] { "s|circle 12 12 9", "s2.2|M12 11v5.5", "f|circle 12 7.6 1.4" },
         ["clock"] = new[] { "s|circle 12 12 9", "s|M12 7v5l3 2" },
         ["undo"] = new[] { "s|M8 4L4 8l4 4", "s|M4 8h10a5 5 0 0 1 0 10H9" },
         ["scissors"] = new[] { "s|circle 6 6 3", "s|circle 6 18 3", "s|M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12" },

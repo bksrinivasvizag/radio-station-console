@@ -148,6 +148,12 @@
         <Setter Property="Opacity" Value="0"/>
     </Style>
 
+    <!-- Fluent's tick boxes and round choices keep a 32-high space around their 20-high mark: a list of them is a third shorter without it.
+         (":not(.tall)" makes the selector conditional: only such a style is stronger than a size written in Fluent's own template) -->
+    <Style Selector="CheckBox:not(.tall) /template/ Grid > Grid, RadioButton:not(.tall) /template/ Grid > Grid">
+        <Setter Property="Height" Value="22"/>
+    </Style>
+
     <!-- a long tick-box text goes on in the next line instead of being cut off -->
     <Style Selector="CheckBox /template/ ContentPresenter">
         <Setter Property="TextWrapping" Value="Wrap"/>

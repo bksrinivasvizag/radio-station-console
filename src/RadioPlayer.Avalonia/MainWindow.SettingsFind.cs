@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -228,6 +229,9 @@ public partial class MainWindow
 
         switch (node)
         {
+            case Info info:
+                if (Matches(info.Text, words)) hits.Add(info);
+                return;
             case TextBlock tb:
                 if (Matches(FindTextExtensions.TextOf(tb), words) || Matches(ToolTip.GetTip(tb) as string, words)) hits.Add(tb);
                 return;

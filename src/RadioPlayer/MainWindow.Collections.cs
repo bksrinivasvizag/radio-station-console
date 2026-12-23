@@ -83,24 +83,23 @@ public partial class MainWindow
         header.Children.Add(new Border
         {
             Style = (Style)FindResource("Chip"), Margin = new Thickness(10, 0, 0, 0), CornerRadius = new CornerRadius(9),
-            HorizontalAlignment = HorizontalAlignment.Left, Child = count,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Child = count,
         });
         panel.Children.Add(header);
 
-        // a box to find a song in the list
-        var findRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        // a box to find a song in the list, in the same row
+        var findRow = new DockPanel { Margin = new Thickness(12, 0, 0, 0) };
         Vis.SetOption(findRow, $"{name}|Search box");
         var findIcon = new IconControl { Kind = "search", Width = 15, Height = 15, Margin = new Thickness(2, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         findIcon.SetResourceReference(IconControl.ForegroundProperty, "MutedBrush");
         DockPanel.SetDock(findIcon, Dock.Left);
         findRow.Children.Add(findIcon);
-        var filter = new TextBox { ToolTip = $"Type part of a title or an artist to find it in {name.ToLowerInvariant()}" };
+        var filter = new TextBox { MinHeight = 24, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = $"Type part of a title or an artist to find it in {name.ToLowerInvariant()}" };
         var filterHost = new Grid();
         filterHost.Children.Add(filter);
         AddSearchClear(filter, filterHost);
         findRow.Children.Add(filterHost);
-        Grid.SetRow(findRow, 1);
-        panel.Children.Add(findRow);
+        header.Children.Add(findRow);          // (beside the count: the list gets the row)
 
         // the songs
         var grid = new DataGrid { BorderThickness = new Thickness(0), SelectionMode = DataGridSelectionMode.Extended };

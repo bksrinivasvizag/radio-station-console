@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -204,6 +205,9 @@ public partial class MainWindow
 
         switch (node)
         {
+            case Info info:
+                if (Matches(info.Text, words)) hits.Add(info);
+                return;
             case TextBlock tb:
                 if (Matches(tb.Text, words) || Matches(tb.ToolTip as string, words)) hits.Add(tb);
                 return;

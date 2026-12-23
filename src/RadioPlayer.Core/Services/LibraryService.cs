@@ -511,7 +511,14 @@ public sealed class LibraryService
             }
             foreach (var root in roots)
             {
+                var files = new List<string>();
                 foreach (var file in EnumerateAudio(root))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    files.Add(file);
+                }
+                options.Listed?.Invoke(root, files);
+                foreach (var file in files)
                 {
                     ct.ThrowIfCancellationRequested();
                     seen.Add(file);
@@ -607,6 +614,18 @@ public sealed class LibraryService
         var rel = Path.GetRelativePath(root, file);
         var parts = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return parts.Length > 1 ? parts[0] : null;
+    }
+
+    /// <summary>False when the system does not let the player look into the folder (macOS asks the user first) or the drive went away.</summary>
+    public static bool CanRead(string folder)
+    {
+        try
+        {
+            using var e = Directory.EnumerateFileSystemEntries(folder).GetEnumerator();
+            e.MoveNext();
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return false; }
     }
 
     /// <summary>Every audio file in the folder and its subfolders.</summary>

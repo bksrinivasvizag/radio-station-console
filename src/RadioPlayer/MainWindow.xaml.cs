@@ -129,6 +129,7 @@ public partial class MainWindow : Window
         }
         _log.LogSystem($"{_settings.DisplayName} started");
         StartUnattended();
+        ReadNewFolders();
         ShowFileNotices(window: true);
     }
 
@@ -641,7 +642,7 @@ public partial class MainWindow : Window
             int unticked = _settings.LibraryUntickedFolders.Count;
             LibraryStatus.Text = total == 0
                 ? "The library is empty. Press + Add folder, or Import…"
-                : $"{results.Count} shown · {total} in library" + (unticked > 0 ? $" · {unticked} folder(s) unticked" : "");
+                : $"{_libraryFound} · {total:N0} in library{_libraryAverage}" + (unticked > 0 ? $" · {unticked} folder(s) unticked" : "");
             ReloadFolderTreeIfChanged(total);
             UpdateScopeChip();
         }
@@ -814,21 +815,23 @@ public partial class MainWindow : Window
         Options_Click(sender, e);
     }
 
-    private void LibFolderAdd_Click(object sender, RoutedEventArgs e)
+    private async void LibFolderAdd_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFolderDialog();
         if (dlg.ShowDialog(this) != true) return;
+        var folder = System.IO.Path.TrimEndingDirectorySeparator(dlg.FolderName);
         var folders = FolderList.Items.Cast<string>().ToList();
-        if (!folders.Contains(dlg.FolderName, StringComparer.OrdinalIgnoreCase)) folders.Add(dlg.FolderName);
+        if (!folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) folders.Add(folder);
         FolderList.ItemsSource = folders;
         Options_Click(sender, e);
         RefreshFolderChecks();
-        SetStatus($"Folder added: {dlg.FolderName}. Press Rescan (the round arrow in the Library tab) to read its songs.");
+        await ReadFolders(new[] { folder });            // (its songs are read at once, as in BK Audio Player)
     }
 
     private void LibFolderRemove_Click(object sender, RoutedEventArgs e)
     {
         if (FolderList.SelectedItem is not string folder) return;
+        if (_reading.TryGetValue(folder, out var reading)) reading.Cancel();
         FolderList.ItemsSource = FolderList.Items.Cast<string>().Where(f => f != folder).ToList();
         _settings.LibraryUntickedFolders.RemoveAll(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase));
         Options_Click(sender, e);
@@ -841,16 +844,7 @@ public partial class MainWindow : Window
         var folders = FolderList.Items.Cast<string>().ToList();
         if (folders.Count == 0) { SetStatus("Add a music folder first.", true); return; }
         ScanButton.IsEnabled = LibRescanButton.IsEnabled = false;
-        var progress = new Progress<string>(f => LibraryStatus.Text = "Scanning… " + System.IO.Path.GetFileName(f));
-        try
-        {
-            SetStatus("Scanning the music library…");
-            int changed = await _library.ScanAsync(folders, progress);
-            SetStatus($"Library scan finished: {changed} track(s) added, updated or removed.");
-            RefreshFolderChecks();
-            RunSearch();
-        }
-        catch (Exception ex) { SetStatus("Library scan failed: " + ex.Message, true); }
+        try { await ReadFolders(folders); }
         finally { ScanButton.IsEnabled = LibRescanButton.IsEnabled = true; }
     }
 

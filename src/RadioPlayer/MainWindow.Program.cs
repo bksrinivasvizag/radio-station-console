@@ -94,7 +94,7 @@ public partial class MainWindow
         {
             var values = _catById.Values.Where(c => c.Kind == (kind ?? TrackKind.Song) && c.List == list).OrderBy(c => c.Order).ThenBy(c => c.Name).ToList();
             string name = songs ? CategoryUi.ListName(_catLists, list) : "Category";
-            var box = new ComboBox { MinWidth = 96, DisplayMemberPath = nameof(ComboItem<int?>.Text), ToolTip = $"Only the tracks with this {name.ToLowerInvariant()}" };
+            var box = new ComboBox { MinWidth = 80, DisplayMemberPath = nameof(ComboItem<int?>.Text), ToolTip = $"Only the tracks with this {name.ToLowerInvariant()}" };
             box.Items.Add(new ComboItem<int?>(null, "Any"));
             box.Items.Add(new ComboItem<int?>(0, "(none)"));
             foreach (var v in values) box.Items.Add(new ComboItem<int?>(v.Id, v.Name));
@@ -125,7 +125,6 @@ public partial class MainWindow
         // the right-click setters
         foreach (var (item, list) in new[] { (LibSetList1, 1), (LibSetList2, 2), (LibSetList3, 3), (LibSetList4, 4) })
             item.Header = $"Set {CategoryUi.ListName(_catLists, list)}…";
-        LibrarySetHint.Text = $"Right-click a track › Set {string.Join(" / ", Enumerable.Range(1, CategoryList.Count).Select(l => CategoryUi.ListName(_catLists, l)))}…";
         _filtersReady = was;
     }
 
@@ -183,13 +182,13 @@ public partial class MainWindow
             t.RowColor = list == 0 ? "" : t.Tags.FirstOrDefault(g => (t.Kind == TrackKind.Song ? g.List : 1) == list)?.Color ?? "";
     }
 
-    /// <summary>The line under the song list: count and average length, what red means, a hidden list column.</summary>
+    private string _libraryFound = "", _libraryAverage = "";
+
+    /// <summary>What the count above the list and the ⓘ beside it say: the average length, what red means, a hidden list column.</summary>
     private void ShowLibraryHints(LibraryQuery q, int shown, bool fromHistory)
     {
         try
         {
-            var kind = FilterKind;
-            string what = kind == null ? "tracks" : LibraryDialogs.KindName(kind.Value).ToLowerInvariant();
             int count;
             double seconds;
             if (fromHistory || shown < q.Limit)
@@ -200,19 +199,20 @@ public partial class MainWindow
             }
             else (count, seconds) = _library.Summary(q);
             var avg = TimeSpan.FromSeconds(count == 0 ? 0 : seconds / count);
-            LibrarySummary.Text = count == 0 ? $"No {what}" : $"{count:N0} {(count == 1 ? what.TrimEnd('s') : what)} · average {(avg.TotalHours >= 1 ? avg.ToString(@"h\:mm\:ss") : avg.ToString(@"m\:ss"))}";
+            _libraryFound = count > shown && count < _library.Count() ? $"{shown:N0} of {count:N0} shown" : $"{shown:N0} shown";
+            _libraryAverage = count == 0 ? "" : $" · average {(avg.TotalHours >= 1 ? avg.ToString(@"h\:mm\:ss") : avg.ToString(@"m\:ss"))}";
         }
-        catch { LibrarySummary.Text = ""; }
+        catch { (_libraryFound, _libraryAverage) = ($"{shown:N0} shown", ""); }
 
         int mins = LibraryTrack.RecentMinutes;
-        LibraryRedHint.Visibility = mins > 0 ? Visibility.Visible : Visibility.Collapsed;
-        LibraryRedText.Text = mins >= 120 && mins % 60 == 0 ? $" = played in the last {mins / 60} hours" : $" = played in the last {mins} minutes";
+        string red = mins <= 0 ? "" : $"A song in red was played in the last {(mins >= 120 && mins % 60 == 0 ? $"{mins / 60} hours" : $"{mins} minutes")}.";
 
         var hidden = new[] { ((DataGridColumn)LibColList1, 1), (LibColList2, 2), (LibColList3, 3), (LibColList4, 4) }
             .Where(x => _vis != null && _vis.ColumnHidden("library", x.Item1)).Select(x => CategoryUi.ListName(_catLists, x.Item2)).ToList();
-        LibraryHiddenHint.Text = hidden.Count == 0 ? ""
-            : $"{string.Join(", ", hidden)} column{(hidden.Count == 1 ? "" : "s")} hidden: right-click the header to show {(hidden.Count == 1 ? "it" : "them")}";
-        LibraryHiddenHint.Visibility = hidden.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        string columns = hidden.Count == 0 ? ""
+            : $"Hidden column{(hidden.Count == 1 ? "" : "s")}: {string.Join(", ", hidden)}. Right-click the list's header to show {(hidden.Count == 1 ? "it" : "them")}.";
+        string set = $"To set {string.Join(", ", Enumerable.Range(1, CategoryList.Count).Select(l => CategoryUi.ListName(_catLists, l)))}: right-click a song.";
+        LibraryHelp.Text = string.Join("\n\n", new[] { red, columns, set }.Where(t => t.Length > 0));
     }
 
     /// <summary>The red rows: a song that started now turns red, one that played long enough ago turns back.</summary>
@@ -385,9 +385,10 @@ public partial class MainWindow
         var req = LibraryDialogs.Import(this, _library, _settings.LibraryFolders.FirstOrDefault());
         if (req == null) { CategoriesChanged(); return; }       // (values added in the wizard stay)
 
-        if (!_settings.LibraryFolders.Contains(req.Folder, StringComparer.OrdinalIgnoreCase))
+        var added = Path.TrimEndingDirectorySeparator(req.Folder);
+        if (!_settings.LibraryFolders.Contains(added, StringComparer.OrdinalIgnoreCase))
         {
-            _settings.LibraryFolders.Add(req.Folder);
+            _settings.LibraryFolders.Add(added);
             FolderList.ItemsSource = _settings.LibraryFolders.ToList();
             _settings.Save();
         }

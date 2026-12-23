@@ -319,8 +319,8 @@ public class SchedulerTests
         ev.Times[1].Until = TimeSpan.Parse("13:30");
         svc.Events.Add(ev);
         Assert.Equal("07:00, 13:00 – 13:30 · every day", svc.WhenWords(ev, Monday9));
-        Assert.Equal("next 13:00", svc.NextWords(ev, Monday9));
-        Assert.Equal("tomorrow 07:00", svc.NextWords(ev, Monday9.AddHours(5)));
+        Assert.Equal("13:00", svc.NextWords(ev, Monday9));
+        Assert.Equal($"{Monday9.AddDays(1):ddd} 07:00", svc.NextWords(ev, Monday9.AddHours(5)));
         ev.Enabled = false;
         Assert.Equal("off", svc.NextWords(ev, Monday9));
         ev.Enabled = true;
@@ -329,7 +329,7 @@ public class SchedulerTests
         Assert.Equal("done", svc.NextWords(ev, Monday9));
         svc.On = false;
         ev.Repeat = ScheduleRepeat.Daily;
-        Assert.Equal("Scheduler off", svc.NextWords(ev, Monday9));
+        Assert.Equal("off", svc.NextWords(ev, Monday9));
         Assert.Empty(svc.Tick(Monday9.Date.AddHours(13)));             // off: nothing plays
         Assert.Contains("Songs: a.", svc.Describe(ev, Monday9));
     }

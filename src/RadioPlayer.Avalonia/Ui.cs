@@ -361,7 +361,7 @@ public static class Ui
         var list = new List<string>();
         foreach (var item in items)
         {
-            if (item.TryGetLocalPath() is { Length: > 0 } p) list.Add(p);
+            if (item.TryGetLocalPath() is { Length: > 0 } p) list.Add(Path.TrimEndingDirectorySeparator(p));      // (a Mac gives folders as "/Music/")
             item.Dispose();
         }
         return list.ToArray();

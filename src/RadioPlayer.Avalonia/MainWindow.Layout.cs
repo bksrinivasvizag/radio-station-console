@@ -672,7 +672,7 @@ public partial class MainWindow
 
         // --- the order of the tabs in each box
         p.Children.Add(Ui.Caption("TAB ORDER, LEFT TO RIGHT", topMargin: 18));
-        p.Children.Add(Ui.Text("You can also drag a tab sideways in its box, or right-click a tab.", muted: true, size: 12));
+        Info.AddTo(p, "You can also drag a tab sideways in its box, or right-click a tab.");
         foreach (var box in new[] { "box1", "box2" })
         {
             var tabs = TabsOf(box);
@@ -698,7 +698,7 @@ public partial class MainWindow
 
         // --- widths
         p.Children.Add(Ui.Caption("WIDTHS", topMargin: 18));
-        p.Children.Add(Ui.Text("You can also drag the gaps between the boxes. The player takes the rest of the window.", muted: true, size: 12));
+        Info.AddTo(p, "You can also drag the gaps between the boxes. The player takes the rest of the window.");
         var playerText = Ui.Text("", muted: true, size: 12);
         void ShowPlayerWidth() => playerText.Text = $"Player: {100 - _settings.Box1Width - _settings.Box2Width:0}% of the width";
         p.Children.Add(WidthRow("Box 1", "box1", ShowPlayerWidth));
@@ -719,7 +719,7 @@ public partial class MainWindow
 
         // --- tabs
         p.Children.Add(Ui.Caption("TABS", topMargin: 18));
-        p.Children.Add(Ui.Text("Which box shows each tab. A hidden tab comes back from here or from the ⋯ menu of a box.", muted: true, size: 12));
+        Info.AddTo(p, "Which box shows each tab. A hidden tab comes back from here or from the ⋯ menu of a box.");
         var choices = new[] { "Box 1", "Box 2", "Hidden" };
         foreach (var id in AllTabIds)
         {

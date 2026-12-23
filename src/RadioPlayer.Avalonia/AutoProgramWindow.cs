@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.Globalization;
 using System.IO;
 using Avalonia;
@@ -585,7 +586,7 @@ public sealed class AutoProgramWindow : Window
         _clockEditor.Children.Add(slotButtons);
         _clockEditor.Children.Add(_lineCard);
         _clockEditor.Children.Add(Ui.Caption("Rules"));
-        _clockEditor.Children.Add(CategoryUi.Help("The category rules that keep the music varied (for every clock or one clock) are in the Category rules tab.", 0));
+        Info.AddTo(_clockEditor, "The category rules that keep the music varied (for every clock or one clock) are in the Category rules tab.");
         _clockEditor.Children.Add(Ui.Caption("Check"));
         _clockEditor.Children.Add(_validation);
 
@@ -841,13 +842,12 @@ public sealed class AutoProgramWindow : Window
     {
         var m = current?.Copy() ?? new CategoryMatch();
         var root = new StackPanel { Margin = new Thickness(18) };
-        root.Children.Add(CategoryUi.Help("When nothing matches the line, a track like this plays instead. Leave every list on Any for any track of the kind.", 0));
-        root.Children.Add(new Border { Height = 10 });
         var sentence = CategoryUi.Text(MatchSentence(kind, m));
         root.Children.Add(MatchEditor(kind, m, () => sentence.Text = MatchSentence(kind, m)));
         var box = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 6, 0, 0), Child = sentence };
         box.SetResourceReference(Border.BackgroundProperty, "Panel2Brush");
         root.Children.Add(box);
+        Info.AddTo(root, "When nothing matches the line, a track like this plays instead. Leave every list on Any for any track of the kind.");
         var ok = Ui.Button("OK", null, primary: true, minWidth: 80);
         ok.IsDefault = true;
         var cancel = Ui.Button("Cancel", null, minWidth: 80);
@@ -1011,7 +1011,7 @@ public sealed class AutoProgramWindow : Window
     private Control BuildRulesTab()
     {
         var root = new StackPanel { Margin = new Thickness(14), MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Left };
-        root.Children.Add(CategoryUi.Help("Rules keep the music varied. A rule can use any of the four lists, and cover every clock or just one.", 0));
+        root.Children.Add(Info.Beside(Ui.Caption("Category rules", 0), "Rules keep the music varied. A rule can use any of the four lists, and cover every clock or just one."));
         _rulesPanel = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
         root.Children.Add(_rulesPanel);
 

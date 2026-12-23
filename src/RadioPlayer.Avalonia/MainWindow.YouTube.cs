@@ -156,6 +156,7 @@ public partial class MainWindow
         YtFolderUi();
         YtChannelsUi();
         UpdateYtToolStatus();
+        _vis.SetNeeded(YtJobsBox, false);                   // (no downloads yet: its box takes no room)
         InitYouTubeSchedule();
     }
 
@@ -227,6 +228,7 @@ public partial class MainWindow
     private void YtSetStatus(string text, bool error = false)
     {
         YtStatus.Text = text;
+        YtStatus.IsVisible = text.Length > 0;
         YtStatus.SetResourceReference(TextBlock.ForegroundProperty, error ? "DangerBrush" : "MutedBrush");
     }
 

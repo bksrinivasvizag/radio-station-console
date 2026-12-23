@@ -13,10 +13,11 @@
         <SolidColorBrush x:Key="HoverBrush" Color="#2F3743"/>
         <SolidColorBrush x:Key="BorderBrush" Color="#303947"/>
         <SolidColorBrush x:Key="TextBrush" Color="#E9EDF3"/>
-        <SolidColorBrush x:Key="MutedBrush" Color="#9AA7B8"/>
+        <SolidColorBrush x:Key="MutedBrush" Color="#B8C2CE"/>
         <SolidColorBrush x:Key="AccentBrush" Color="#5BEB7C"/>
         <SolidColorBrush x:Key="OnAccentBrush" Color="#08140F"/>
         <SolidColorBrush x:Key="Accent2Brush" Color="#68B7FF"/>
+        <SolidColorBrush x:Key="InfoBrush" Color="#ACD7FF"/>
         <SolidColorBrush x:Key="DangerBrush" Color="#F2696E"/>
         <SolidColorBrush x:Key="WarnBrush" Color="#EFBC6A"/>
         <SolidColorBrush x:Key="OnAirRowBrush" Color="#284939"/>
@@ -332,7 +333,8 @@
                     <ControlTemplate TargetType="TextBox">
                         <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="1" CornerRadius="5">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                            <!-- (the text box gives its Padding to this part by itself: with a margin too, every box was 10 higher than its words need) -->
+                            <ScrollViewer x:Name="PART_ContentHost"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True">
@@ -359,7 +361,8 @@
                     <ControlTemplate TargetType="PasswordBox">
                         <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="1" CornerRadius="5">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                            <!-- (the text box gives its Padding to this part by itself: with a margin too, every box was 10 higher than its words need) -->
+                            <ScrollViewer x:Name="PART_ContentHost"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True">
@@ -556,7 +559,7 @@
             <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Padding" Value="10,5,2,5"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
             <Setter Property="Template">
@@ -594,11 +597,12 @@
             <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,5"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="DataGridCell">
-                        <Border Background="{TemplateBinding Background}" Padding="10,5" SnapsToDevicePixels="True">
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
                     </ControlTemplate>

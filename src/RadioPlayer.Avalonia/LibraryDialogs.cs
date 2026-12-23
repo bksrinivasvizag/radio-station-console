@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -119,11 +120,11 @@ public static class LibraryDialogs
 
         form.Children.Add(CategoryUi.Section("Who may play it", 10));
         form.Children.Add(enabled);
-        form.Children.Add(Indent(CategoryUi.Help("Can be played by hand from the Library. Off = frozen: greyed, and never picked by AUTO.", 2)));
+        Info.AddTo(form, "Can be played by hand from the Library. Off = frozen: greyed, and never picked by AUTO.");
         if (!Hidden(OptTrackAuto))
         {
             form.Children.Add(autoPick);
-            form.Children.Add(Indent(CategoryUi.Help("Untick to keep it out of AUTO and the clocks, while it stays playable by hand.", 2)));
+            Info.AddTo(form, "Untick to keep it out of AUTO and the clocks, while it stays playable by hand.");
         }
         if (!Hidden(OptTrackBookmark)) form.Children.Add(bookmark);
 

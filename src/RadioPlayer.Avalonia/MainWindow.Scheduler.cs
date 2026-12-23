@@ -227,7 +227,6 @@ public partial class MainWindow
     private void SchedClockTick()
     {
         var now = DateTime.Now;
-        if (SchedulerPanel.IsEffectivelyVisible) SchedClockText.Text = $"Times use this computer's clock — now {now:HH:mm:ss}";
         if (now.Second % 15 == 0) ComingUpUi();
         if (_runner.IsRunning || SchedNowBox.IsVisible) SchedNowUi();
     }

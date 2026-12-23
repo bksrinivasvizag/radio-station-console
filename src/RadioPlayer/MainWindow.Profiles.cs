@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -21,9 +22,8 @@ public partial class MainWindow
     private void AddViewProfilesBox(Panel p)
     {
         p.Children.Add(Ui.Caption("PROFILES", topMargin: 16));
-        p.Children.Add(Ui.Text("Each person can keep their own view under their name: tick what they need below, then press Save as a new profile. " +
-                               "Picking a profile shows what it has and hides everything else. The Show / hide button at the top right switches profiles too.",
-                               muted: true, size: 12));
+        Info.AddTo(p, "Each person can keep their own view under their name: tick what they need below, then press Save as a new profile. " +
+                               "Picking a profile shows what it has and hides everything else. The Show / hide button at the top right switches profiles too.");
 
         var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         var combo = new ComboBox { MinWidth = 220, Margin = new Thickness(0, 0, 8, 6), ToolTip = "Pick a profile: its parts are shown, the rest is hidden" };

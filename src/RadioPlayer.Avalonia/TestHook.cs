@@ -8,7 +8,11 @@
 //   select <x:Name> <n>    selects item n of a list, tab control or combo box
 //   text <x:Name> <text>   types text into a text box
 //   tree <x:Name> <file>   writes the control tree under a named control (types, names, texts, visible) to <dir>/<file>
+//   info [words]           lists the ⓘ icons on screen, or clicks the one with these words
+//   size <w> <h>           sets the size of the newest window
 //   close                  closes the newest window that is not the main window
+using Avalonia.VisualTree;
+using System.Reflection;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
@@ -146,6 +150,28 @@ internal static class TestHook
                 Dump(c, 0, sb);
                 File.WriteAllText(Path.Combine(_dir, Arg(2).Length > 0 ? Arg(2) : "tree.txt"), sb.ToString());
                 return "written";
+            }
+            case "info":
+            {
+                // clicks the ⓘ whose words hold the text given, and says what its popup shows
+                var all = Windows.SelectMany(w => w.GetVisualDescendants()).OfType<Controls.Info>().Where(i => i.IsEffectivelyVisible).ToList();
+                string find = string.Join(' ', line.Split(' ').Skip(1));
+                if (find.Length == 0) return $"{all.Count} icons: " + string.Join(" | ", all.Select(i => i.Text.Length > 24 ? i.Text[..24] : i.Text));
+                var hit = all.FirstOrDefault(i => i.Text.Contains(find, StringComparison.OrdinalIgnoreCase));
+                if (hit == null) return "no control: ⓘ with " + find;
+                hit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var pop = (Popup?)typeof(Controls.Info).GetField("_popup", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(hit);
+                var words = ((pop?.Child as Border)?.Child as TextBlock)?.Text;
+                bool open = pop?.IsOpen == true;
+                hit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return $"popup open {open}, closed again {pop?.IsOpen == false}: {words}";
+            }
+            case "size":
+            {
+                var w = Windows.Last();
+                w.Width = int.Parse(Arg(1));
+                w.Height = int.Parse(Arg(2));
+                return $"{w.Title}: {w.Width}x{w.Height}";
             }
             case "close":
             {
