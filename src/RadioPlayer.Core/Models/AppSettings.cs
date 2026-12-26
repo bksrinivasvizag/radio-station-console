@@ -186,6 +186,8 @@ public sealed class AppSettings
     public bool OperatorLocksLayout { get; set; } = true;
     /// <summary>After the right PIN the lock stays open this many minutes after the last locked part was closed.</summary>
     public int OperatorOpenMinutes { get; set; } = 2;
+    /// <summary>The on-air volume is locked with the operator PIN (the small padlock beside the speaker; see OperatorLock.VolumeLocked).</summary>
+    public bool VolumeLocked { get; set; }
 
     /// <summary>The Scheduler is on: schedules play at their times (Settings › Scheduler; off: none plays).</summary>
     public bool SchedulerOn { get; set; } = true;

@@ -99,8 +99,10 @@ public static class CodeDialog
     /// <summary>
     /// The operator lock's PIN box ("Settings is locked. Type the PIN to open it."). A wrong PIN is said in the box itself; after
     /// five, the box says how long to wait. True when the right PIN was typed (the lock is then open for a while).
+    /// <paramref name="check"/>: another way to check the PIN (the volume's padlock, which opens only the volume).
     /// </summary>
-    public static bool Unlock(Window? owner, OperatorLock gate, string message, Action<string>? onRefused = null)
+    public static bool Unlock(Window? owner, OperatorLock gate, string message, Action<string>? onRefused = null,
+                              Func<string, DateTime, ExitAttempt>? check = null)
     {
         var box = new PasswordBox { Margin = new Thickness(0, 10, 0, 0), MaxLength = OperatorLock.PinMax };
         var note = Ui.Text("", size: 12);
@@ -125,7 +127,7 @@ public static class CodeDialog
         {
             string pin = box.Password.Trim();
             if (pin.Length == 0) { note.Text = "Type the PIN first."; box.Focus(); return; }
-            var r = gate.TryPin(pin, DateTime.Now);
+            var r = (check ?? gate.TryPin)(pin, DateTime.Now);
             if (r.Ok) { win.DialogResult = true; return; }
             box.Clear();
             box.Focus();

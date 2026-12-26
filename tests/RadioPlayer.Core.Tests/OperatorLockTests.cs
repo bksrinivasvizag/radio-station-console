@@ -6,6 +6,47 @@ namespace RadioPlayer.Core.Tests;
 
 public class OperatorLockTests
 {
+    [Fact]
+    public void The_volume_locks_only_with_a_pin_and_opens_only_with_the_right_one()
+    {
+        var settings = new AppSettings();
+        var gate = new OperatorLock(settings);
+        Assert.False(gate.LockVolume());                    // no PIN: nothing could open it again
+        Assert.False(gate.VolumeLocked);
+
+        gate.SetPin("4321", T0);                            // (the other parts are open for a while now)
+        Assert.True(gate.LockVolume());
+        Assert.True(gate.VolumeLocked);
+        Assert.True(new OperatorLock(settings).VolumeLocked);       // also after the player is started again
+        Assert.False(gate.TryVolumePin("1111", T0).Ok);
+        Assert.True(gate.VolumeLocked);
+
+        gate.LockNow();
+        Assert.True(gate.TryVolumePin(" 4321 ", T0).Ok);
+        Assert.False(gate.VolumeLocked);
+        Assert.True(gate.Blocks(OperatorArea.Settings, T0));        // the volume only, not Settings
+    }
+
+    [Fact]
+    public void The_volume_lock_goes_with_the_pin()
+    {
+        var settings = new AppSettings();
+        var gate = new OperatorLock(settings);
+        gate.SetPin("4321", T0);
+        gate.LockVolume();
+        gate.SetPin("8765", T0);                            // a new PIN: still locked
+        Assert.True(gate.VolumeLocked);
+        gate.TurnOff();
+        Assert.False(gate.VolumeLocked);
+
+        gate.SetPin("4321", T0);
+        gate.LockVolume();
+        settings.OperatorPinHash = null;                    // forgotten: taken out of the settings file
+        Assert.False(gate.VolumeLocked);
+        gate.SetPin("2468", T0);
+        Assert.False(gate.VolumeLocked);
+    }
+
     private static readonly DateTime T0 = new(2026, 12, 16, 10, 0, 0);
 
     [Theory]

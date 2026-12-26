@@ -783,6 +783,18 @@ public class PlayerRemoteHostTests
         Assert.Equal(0.4, rig.Settings.MasterVolume, 3);
         Assert.Equal(40, (int)(await rig.Status())["volume"]!);
 
+        // locked with the padlock beside the speaker: the phone cannot change or mute it
+        var gate = new OperatorLock(rig.Settings);
+        gate.SetPin("4321", DateTime.Now);
+        gate.LockVolume();
+        foreach (var cmd in new[] { "volume?value=90", "volup", "voldown", "mute" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await rig.Remote.Api(cmd)).Status);
+        rig.Host.Volume = 90;
+        Assert.Equal(0.4, (double)rig.Engine.MasterVolume, 3);
+        Assert.True((bool)(await rig.Status())["volumeLocked"]!);
+        gate.TryVolumePin("4321", DateTime.Now);
+        Assert.Equal(HttpStatusCode.OK, (await rig.Remote.Api("volume?value=40")).Status);
+
         await rig.Remote.Api("loop");
         Assert.True(rig.Settings.RepeatPlaylist);
         Assert.True((bool)(await rig.Status())["loop"]!);

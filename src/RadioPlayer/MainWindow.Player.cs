@@ -479,6 +479,7 @@ public partial class MainWindow
 
     private void Mute_Click(object sender, RoutedEventArgs e)
     {
+        if (VolumeHeld()) return;
         _muted = !_muted;
         ApplyVolume();
         SetStatus(_muted ? "The on-air output is muted. Press the speaker button (or M) again to bring the sound back." : "The sound is back.");

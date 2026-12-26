@@ -49,6 +49,21 @@ public sealed class ScrubBar : FrameworkElement
     /// <summary>True while the user is dragging; owners should not overwrite <see cref="Value"/> meanwhile.</summary>
     public bool IsScrubbing { get; private set; }
 
+    /// <summary>Locked: it shows its value, dimmed, and cannot be dragged (<see cref="LockedPress"/> tells that somebody tried).</summary>
+    public bool Locked
+    {
+        get => _locked;
+        set
+        {
+            if (_locked == value) return;
+            _locked = value;
+            Opacity = value ? 0.5 : 1;
+            Cursor = value ? Cursors.Arrow : Cursors.Hand;
+        }
+    }
+    private bool _locked;
+    public event Action? LockedPress;
+
     public event Action<double>? ValueChanged;
     public event Action<double>? Committed;
 
@@ -101,6 +116,7 @@ public sealed class ScrubBar : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
+        if (Locked) { LockedPress?.Invoke(); return; }
         IsScrubbing = true;
         CaptureMouse();
         Update(e);

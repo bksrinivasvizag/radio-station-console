@@ -306,6 +306,7 @@ public static class WindowHelp
             After 5 wrong tries you must wait 30 seconds. More wrong tries make the wait longer, up to 5 minutes.
             After the right PIN it stays open while you work, and for some minutes after. You choose how long in Settings › Operator lock.
             The padlock in the top bar locks at once. Playing music is never locked.
+            The volume has its own small padlock beside the speaker. It opens with the same PIN, and stays open until you click it again.
             If the PIN is forgotten: Settings › Operator lock says what to do. Ask the person who set it.
             """,
 

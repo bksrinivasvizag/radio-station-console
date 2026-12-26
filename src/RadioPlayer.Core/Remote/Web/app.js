@@ -43,6 +43,7 @@
     fwd10: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/><text x="11" y="15.6" text-anchor="middle" font-size="7.5" font-weight="700" font-family="Arial, sans-serif" fill="currentColor" stroke="none">10</text>',
     vol: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2"/>',
     mute: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6" fill="none" stroke="currentColor" stroke-width="2"/>',
+    lock: '<path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" stroke="currentColor" stroke-width="2"/><rect x="5" y="11" width="14" height="10" rx="2"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     playNext: '<path d="M4 6h10M4 12h10M4 18h6"/><path d="M15 15l5 3-5 3z" fill="currentColor" stroke="none"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
@@ -166,8 +167,11 @@
     $('#bPlay').innerHTML = ic(st.playing ? 'pause' : 'play');
     $('#bLoop').classList.toggle('on', !!st.loop);
     $('#bLoop').setAttribute('aria-pressed', st.loop ? 'true' : 'false');
-    if (!dragVol) setVolume(st.volume === undefined ? 80 : st.volume);
-    $('#bMute').innerHTML = ic(st.muted ? 'mute' : 'vol');
+    if (!dragVol || st.volumeLocked) setVolume(st.volume === undefined ? 80 : st.volume);
+    // locked on the player (the padlock beside its speaker): the slider stands still and a padlock takes the speaker's place
+    $('#bMute').innerHTML = ic(st.volumeLocked ? 'lock' : st.muted ? 'mute' : 'vol');
+    $('#bMute').setAttribute('aria-label', st.volumeLocked ? 'The volume is locked on the player' : 'Mute');
+    $('#vol').disabled = !!st.volumeLocked;
     $('#seek').disabled = !st.duration;
     if (!autoBusy) $('#autoSw').checked = !!st.auto;
     $('#autoText').textContent = st.auto ? (st.autoStatus || 'Auto mode is on') : "Plays the day's schedule by itself";
@@ -233,7 +237,7 @@
   $('#bFade').addEventListener('click', () => confirmEnd('Fade out and stop?', 'Fade out and stop', 'fade'));
   $('#bShuffle').addEventListener('click', async () => { const j = await cmd('shuffle'); if (j.ok) toast('Shuffled the songs that have not played yet'); });
   $('#bLoop').addEventListener('click', () => cmd('loop'));
-  $('#bMute').addEventListener('click', () => cmd('mute'));
+  $('#bMute').addEventListener('click', () => st.volumeLocked ? toast('The volume is locked on the player', true) : cmd('mute'));
 
   const seek = $('#seek');
   seek.addEventListener('input', () => {

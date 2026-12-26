@@ -22,6 +22,7 @@ public enum OperatorArea
 /// Auto program, recording schedules and the layout. Everything that plays the station stays free.
 /// After the right PIN it stays open for <see cref="OpenTime"/>; the window keeps it open while a locked part is in use
 /// (<see cref="KeepOpen"/>), and the padlock in the top bar locks it at once (<see cref="LockNow"/>).
+/// The on-air volume has a padlock of its own (<see cref="VolumeLocked"/>) that opens with the same PIN.
 /// It is a lock against changes made by mistake, not a safe: whoever can edit the settings file can remove the PIN.
 /// </summary>
 public sealed class OperatorLock
@@ -54,6 +55,7 @@ public sealed class OperatorLock
     public void SetPin(string pin, DateTime now)
     {
         if (!IsValidPin(pin)) throw new ArgumentException($"The PIN is {PinMin} to {PinMax} digits.", nameof(pin));
+        if (!IsEnabled) _settings.VolumeLocked = false;     // (left from a PIN that was taken out of the settings file)
         Code.SetCode(pin);
         _openUntil = now + OpenTime;
     }
@@ -61,6 +63,7 @@ public sealed class OperatorLock
     public void TurnOff()
     {
         Code.Clear();
+        _settings.VolumeLocked = false;                     // (nothing could open it any more)
         _openUntil = DateTime.MinValue;
     }
 
@@ -96,4 +99,31 @@ public sealed class OperatorLock
     }
 
     public void LockNow() => _openUntil = DateTime.MinValue;
+
+    // ------------------------------------------------------------------ the on-air volume
+
+    /// <summary>
+    /// The on-air volume is locked: nobody can turn it up or down or mute it, on the player or from a phone. It stays locked
+    /// (also after the player is started again) until the PIN is typed: the open time of the other parts does not open it.
+    /// </summary>
+    public bool VolumeLocked => IsVolumeLocked(_settings);
+
+    /// <summary>The same for the parts that only have the settings (the remote). Without a PIN nothing is locked.</summary>
+    public static bool IsVolumeLocked(AppSettings settings) => settings.VolumeLocked && !string.IsNullOrEmpty(settings.OperatorPinHash);
+
+    /// <summary>Lock the volume as it is now. False: there is no PIN yet, so nothing could open it again.</summary>
+    public bool LockVolume()
+    {
+        if (!IsEnabled) return false;
+        _settings.VolumeLocked = true;
+        return true;
+    }
+
+    /// <summary>Check a PIN typed for the volume; the right one unlocks the volume, and only the volume.</summary>
+    public ExitAttempt TryVolumePin(string? pin, DateTime now)
+    {
+        var r = Code.Verify(pin?.Trim(), now);
+        if (r.Ok) _settings.VolumeLocked = false;
+        return r;
+    }
 }

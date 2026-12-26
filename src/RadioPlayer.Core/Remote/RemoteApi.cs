@@ -21,7 +21,7 @@
 //   jump    value=INDEX                                    plays the playlist entry at this 0-based position (aliases: index, i)
 //
 // GET /api/status -> {"ok":true, name, station, appName, state:"playing|paused|stopped", playing, title, artist, album,
-//   onAir ("Artist - Title" on air, "" when stopped), position, duration (seconds), volume (0-100), muted, loop, auto,
+//   onAir ("Artist - Title" on air, "" when stopped), position, duration (seconds), volume (0-100), muted, volumeLocked, loop, auto,
 //   autoStatus, queue (number of entries), qv (queue version: changes when the list changes), index (of the track on air,
 //   -1 = none), currentId, next ("Artist - Title" of the next track), nextItems:[{id,title,artist,name,dur,at}] (up to 5)}
 //   name / station = the station name; appName = "Radio Station Console (<station name>)".
@@ -206,6 +206,8 @@ internal sealed class RemoteApi
 
     private void RunCommand(string cmd, Args a)
     {
+        if (cmd is "volup" or "voldown" or "volume" or "mute" && _host.VolumeLocked)
+            throw new ArgumentException("The volume is locked on the player");
         switch (cmd)
         {
             case "playpause": _host.Toggle(); break;
@@ -353,6 +355,7 @@ internal sealed class RemoteApi
             ["duration"] = Math.Round(s.Duration, 1),
             ["volume"] = s.Volume,
             ["muted"] = s.Volume == 0,
+            ["volumeLocked"] = s.VolumeLocked,
             ["loop"] = s.Loop,
             ["auto"] = s.AutoMode,
             ["autoStatus"] = s.AutoStatus,

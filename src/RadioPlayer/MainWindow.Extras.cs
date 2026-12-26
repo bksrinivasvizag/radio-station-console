@@ -18,6 +18,7 @@ public partial class MainWindow
     /// <summary>Sets the master volume from code (shortcuts, remote), keeping the bar, the text and the engine in step.</summary>
     private void SetMasterVolume(double v)
     {
+        if (VolumeHeld()) return;       // (the padlock beside the speaker)
         VolumeBar.Value = Math.Clamp(v, 0, 1);
         ClearMute();        // sets the engine volume and the text from the bar
     }

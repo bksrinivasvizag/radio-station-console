@@ -183,8 +183,9 @@ public partial class MainWindow
     private void OpLockOff_Click(object? sender, RoutedEventArgs e)
     {
         if (!_opLock.IsEnabled) return;
-        _opLock.TurnOff();
+        _opLock.TurnOff();                  // (the volume's padlock opens with it)
         _settings.Save();
+        VolumeLockUi();
         OpLockFill();
         OpLockNote.Text = "The lock is off: everything opens without a PIN.";
         _log.LogSystem("Operator lock: off");

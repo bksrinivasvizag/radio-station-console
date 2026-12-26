@@ -156,12 +156,15 @@ public sealed class PlayerRemoteHost : IRemoteHost, IDisposable
         get => Ui(() => (int)Math.Round(Math.Min(1f, _engine.MasterVolume) * 100));
         set => Ui(() =>
         {
+            if (OperatorLock.IsVolumeLocked(_settings)) return;     // (the padlock beside the speaker)
             int v = Math.Clamp(value, 0, 100);
             _engine.MasterVolume = v / 100f;
             _settings.MasterVolume = v / 100.0;
             VolumeChanged?.Invoke(v);
         });
     }
+
+    public bool VolumeLocked => Ui(() => OperatorLock.IsVolumeLocked(_settings));
 
     public void Seek(double seconds) => Ui(() =>
     {
@@ -374,6 +377,7 @@ public sealed class PlayerRemoteHost : IRemoteHost, IDisposable
             Position = position,
             Duration = duration,
             Volume = (int)Math.Round(Math.Min(1f, _engine.MasterVolume) * 100),
+            VolumeLocked = OperatorLock.IsVolumeLocked(_settings),
             Loop = _settings.RepeatPlaylist,
             AutoMode = _auto.Enabled,
             AutoStatus = _auto.Enabled ? _auto.Status : "",

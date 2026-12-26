@@ -1111,10 +1111,21 @@
                                         <Border x:Name="SideVolumeLine" Height="1" Background="{DynamicResource BorderBrush}" Margin="2,0,2,8"/>
                                         <c:ScrubBar x:Name="SideVolumeBar" Vertical="True" Width="22" Height="96" HorizontalAlignment="Center"
                                                     Fill="{DynamicResource Accent2Brush}" ToolTip="On-air volume"/>
-                                        <Button x:Name="SideMuteButton" Style="{StaticResource BkMute}" Click="Mute_Click" ToolTip="Mute (M)"
-                                                HorizontalAlignment="Center" Margin="0,6,0,0">
-                                            <c:Icon x:Name="SideMuteIcon" Kind="vol"/>
-                                        </Button>
+                                        <!-- the speaker in the middle under the fader, the volume's padlock beside it (MainWindow.VolumeLock.cs) -->
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button x:Name="SideMuteButton" Grid.Column="1" Style="{StaticResource BkMute}" Click="Mute_Click" ToolTip="Mute (M)">
+                                                <c:Icon x:Name="SideMuteIcon" Kind="vol"/>
+                                            </Button>
+                                            <Button x:Name="SideVolumeLockButton" Grid.Column="2" Style="{StaticResource BkIcon}" Width="18" Height="26" HorizontalAlignment="Left"
+                                                    Click="VolumeLock_Click" ToolTip="Lock the volume" c:Vis.Option="Levels|Volume lock button">
+                                                <c:Icon x:Name="SideVolumeLockIcon" Kind="unlock" Width="13" Height="13"/>
+                                            </Button>
+                                        </Grid>
                                         <TextBlock x:Name="SideVolumeText" FontSize="12" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Border>
@@ -1492,6 +1503,10 @@
                                     </Button>
                                     <Border x:Name="PlayerVolumeSpot" VerticalAlignment="Center">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" c:Vis.Option="Levels|Volume slider">
+                                            <Button x:Name="VolumeLockButton" Style="{StaticResource BkIcon}" Width="18" Height="26" VerticalAlignment="Center"
+                                                    Click="VolumeLock_Click" ToolTip="Lock the volume" c:Vis.Option="Levels|Volume lock button">
+                                                <c:Icon x:Name="VolumeLockIcon" Kind="unlock" Width="13" Height="13"/>
+                                            </Button>
                                             <c:ScrubBar x:Name="VolumeBar" Width="96" Height="14" Margin="6,0,0,0" Fill="{DynamicResource Accent2Brush}" ToolTip="On-air volume"/>
                                             <TextBlock x:Name="VolumeText" Width="38" TextAlignment="Right" FontSize="12" VerticalAlignment="Center"/>
                                         </StackPanel>
@@ -3098,7 +3113,7 @@
                         <StackPanel Tag="oplock">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="Operator lock" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
-                                <c:Info Text="With the lock on, the parts ticked below ask for a PIN. Playing the station stays free for everyone: play, stop, fade, the volume, the playlist and folder drops, the Library, pre-listen, jingles and carts, AUTO on / off, starting the Recorder and running a timed event now. For studios where volunteers run the music.&#x0A;&#x0A;Closing the player has its own code: Exit protection. The PIN and the exit code can be the same number if you like."/>
+                                <c:Info Text="With the lock on, the parts ticked below ask for a PIN. Playing the station stays free for everyone: play, stop, fade, the volume, the playlist and folder drops, the Library, pre-listen, jingles and carts, AUTO on / off, starting the Recorder and running a timed event now. For studios where volunteers run the music.&#x0A;&#x0A;The volume can be locked too: click the small padlock beside the speaker. It opens with this PIN.&#x0A;&#x0A;Closing the player has its own code: Exit protection. The PIN and the exit code can be the same number if you like."/>
                             </StackPanel>
                             <TextBlock x:Name="OpLockStatus" Style="{StaticResource Help}" Margin="0,8,0,0" FontWeight="SemiBold"/>
                             <StackPanel Orientation="Horizontal" Margin="0,18,0,0">

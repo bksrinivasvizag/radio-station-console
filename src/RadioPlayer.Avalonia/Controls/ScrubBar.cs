@@ -42,6 +42,21 @@ public sealed class ScrubBar : Control
     /// <summary>True while the user is dragging; owners should not overwrite <see cref="Value"/> meanwhile.</summary>
     public bool IsScrubbing { get; private set; }
 
+    /// <summary>Locked: it shows its value, dimmed, and cannot be dragged (<see cref="LockedPress"/> tells that somebody tried).</summary>
+    public bool Locked
+    {
+        get => _locked;
+        set
+        {
+            if (_locked == value) return;
+            _locked = value;
+            Opacity = value ? 0.5 : 1;
+            Cursor = new Cursor(value ? StandardCursorType.Arrow : StandardCursorType.Hand);
+        }
+    }
+    private bool _locked;
+    public event Action? LockedPress;
+
     public event Action<double>? ValueChanged;
     public event Action<double>? Committed;
 
@@ -94,6 +109,7 @@ public sealed class ScrubBar : Control
     {
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (Locked) { LockedPress?.Invoke(); return; }
         IsScrubbing = true;
         e.Pointer.Capture(this);
         Update(e);

@@ -35,6 +35,8 @@ public sealed record RemoteStatus
     public double Duration { get; init; }
     /// <summary>0-100.</summary>
     public int Volume { get; init; }
+    /// <summary>The volume is locked with the operator PIN: the remote cannot change it.</summary>
+    public bool VolumeLocked { get; init; }
     /// <summary>The playlist starts again when it reaches its end.</summary>
     public bool Loop { get; init; }
     public bool AutoMode { get; init; }
@@ -73,6 +75,8 @@ public interface IRemoteHost
     void Fade();
     /// <summary>0-100.</summary>
     int Volume { get; set; }
+    /// <summary>The volume is locked on the player: <see cref="Volume"/> cannot be changed from here.</summary>
+    bool VolumeLocked => false;
     void Seek(double seconds);
     /// <summary>Play the entry at this 0-based position of the playlist. False when there is none.</summary>
     bool Jump(int index);

@@ -90,6 +90,7 @@ public partial class MainWindow : Window
         InitScheduler();
         InitAds();
         InitOperatorLock();
+        InitVolumeLock();
         InitBrand();
         InitUpdates();
 
