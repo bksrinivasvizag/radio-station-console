@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using RadioPlayer.Core.Services;
 
 namespace RadioPlayer;
 
@@ -46,7 +47,7 @@ public partial class MainWindow
         };
         StripHeightGrip.DragDelta += (_, e) =>
             TopStrip.Height = Math.Clamp(_heightStart + e.Vector.Y + GripTop() - _heightStartY, StripMinHeight, StripMaxHeight);
-        StripHeightGrip.DragCompleted += (_, _) => { _settings.TopStripHeight = TopStrip.Height; _settings.Save(); };
+        StripHeightGrip.DragCompleted += (_, _) => StripHeightDragged();
         OnGripDoubleClick(StripHeightGrip, ResetStripSizes);
         UpdateStripColumns();
     }
@@ -90,8 +91,16 @@ public partial class MainWindow
         }
         StripHeightGrip.IsVisible = !locked;
         ToolTip.SetTip(StripHeightGrip, "Drag to make the top strip taller or lower · double-click to put the sizes back");
-        double h = _settings.TopStripHeight;
-        TopStrip.Height = double.IsFinite(h) ? Math.Clamp(h, StripMinHeight, StripMaxHeight) : DefaultStripHeight;
+        ShowLogoSize();                     // (and the strip's height: a big logo needs more)
+    }
+
+    private void StripHeightDragged()
+    {
+        if (Math.Abs(TopStrip.Height - _heightStart) < 0.5) return;      // only pressed: the height a big logo gave it is not the user's own
+        _settings.TopStripHeight = TopStrip.Height;
+        LogoFollowsStrip(TopStrip.Height);
+        _settings.Save();
+        ShowLogoSize();
     }
 
     /// <summary>Where the grip being dragged is on the strip now (it moves as the cards beside it change width).</summary>
@@ -152,6 +161,7 @@ public partial class MainWindow
     {
         _settings.TopStripSizes = new();
         _settings.TopStripHeight = DefaultStripHeight;
+        _settings.StationLogoSize = LogoSize.Automatic;
         _settings.Save();
         UpdateStripColumns();
         SetStatus("The top strip is back to its first sizes.");

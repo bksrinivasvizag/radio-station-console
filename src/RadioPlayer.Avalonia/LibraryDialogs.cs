@@ -107,7 +107,7 @@ public static class LibraryDialogs
 
         var form = new StackPanel { Margin = new Thickness(18) };
         string len = t.Duration > TimeSpan.Zero ? " · " + (t.Duration.TotalHours >= 1 ? t.Duration.ToString(@"h\:mm\:ss") : t.Duration.ToString(@"m\:ss")) : "";
-        form.Children.Add(CategoryUi.Text(System.IO.Path.GetFileName(t.Path) + len, muted: true, size: 12));
+        form.Children.Add(CornerHelp.Room(CategoryUi.Text(System.IO.Path.GetFileName(t.Path) + len, muted: true, size: 12)));
         form.Children.Add(Ui.Row("Title", title, 130));
         form.Children.Add(Ui.Row("Artist", artist, 130));
         form.Children.Add(Ui.Row("Album", album, 130));
@@ -172,6 +172,7 @@ public static class LibraryDialogs
         root.Children.Add(new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
 
         var win = Ui.Dialog(owner, "Edit track", 600, 780, root);
+        CornerHelp.Attach(win, WindowHelp.EditTrack);
         cancel.Click += (_, _) => win.Close(false);        // (Avalonia's IsCancel only clicks the button on Esc)
         ok.Click += (_, _) =>
         {
@@ -270,7 +271,7 @@ public static class LibraryDialogs
         rd.TextChanged += (_, _) => { if (rd.Text != "0") repOn.IsChecked = true; };
 
         var form = new StackPanel { Margin = new Thickness(18) };
-        form.Children.Add(CategoryUi.Text($"Change {count:N0} selected track{(count == 1 ? "" : "s")}. Only the ticked items are changed.", muted: true));
+        form.Children.Add(CornerHelp.Room(CategoryUi.Text($"Change {count:N0} selected track{(count == 1 ? "" : "s")}. Only the ticked items are changed.", muted: true)));
         if (kind == null)
             form.Children.Add(CategoryUi.Warn("The selection has tracks of different kinds: categories are changed only if you also set the kind."));
         form.Children.Add(new Border { Height = 10 });
@@ -298,6 +299,7 @@ public static class LibraryDialogs
         form.Children.Add(Ui.ButtonBar(cancel, ok));
 
         var win = Ui.Dialog(owner, "Change selected tracks", 600, 420, new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, resizable: true);
+        CornerHelp.Attach(win, WindowHelp.EditTracks);
         win.SizeToContent = SizeToContent.Height;
         win.MaxHeight = 760;
         cancel.Click += (_, _) => win.Close(false);
@@ -339,7 +341,7 @@ public static class LibraryDialogs
         picker.Load(TrackKind.Song, Array.Empty<int>());
         string name = picker.NameOf(list);
         var form = new StackPanel { Margin = new Thickness(18) };
-        form.Children.Add(CategoryUi.Text($"Set “{name}” for {count:N0} selected song{(count == 1 ? "" : "s")}. Leave it empty to clear it.", muted: true));
+        form.Children.Add(CornerHelp.Room(CategoryUi.Text($"Set “{name}” for {count:N0} selected song{(count == 1 ? "" : "s")}. Leave it empty to clear it.", muted: true)));
         form.Children.Add(new Border { Height = 10 });
         form.Children.Add(picker.Panel);
         if (picker.MaxOf(list) > 1)
@@ -350,6 +352,7 @@ public static class LibraryDialogs
         cancel.IsCancel = true;
         form.Children.Add(Ui.ButtonBar(cancel, ok));
         var win = Ui.Dialog(owner, $"Set {name}", 520, 260, form, resizable: false);
+        CornerHelp.Attach(win, WindowHelp.SetList);
         win.SizeToContent = SizeToContent.Height;
         cancel.Click += (_, _) => win.Close(false);
         TrackPatch? result = null;

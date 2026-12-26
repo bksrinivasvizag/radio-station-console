@@ -46,4 +46,8 @@ public static class WavePeaks
         catch (OperationCanceledException) { return null; }
         catch { return null; }
     }
+
+    /// <summary>The first <paramref name="part"/> (0..1) of the shape: what is drawn when a song stops before the end of its file.</summary>
+    public static float[]? Part(float[]? peaks, double part)
+        => peaks == null || peaks.Length == 0 || !(part < 0.998) ? peaks : peaks[..Math.Clamp((int)Math.Round(peaks.Length * part), 1, peaks.Length)];
 }

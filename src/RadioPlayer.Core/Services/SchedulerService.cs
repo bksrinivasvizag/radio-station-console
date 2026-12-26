@@ -29,14 +29,14 @@ public sealed class ScheduleFire
     public bool Counted { get; init; } = true;
 }
 
-/// <summary>A song to play for a schedule: where it plays from, its name, and (a folder's) its path in the folder.</summary>
+/// <summary>A song to play for a schedule: where it plays from, its name, and (a folder's, played in turn) its whole path in the folder.</summary>
 public sealed record ScheduleSongToPlay(string Path, string Title, string Rel);
 
 public enum SongOutcome { Played, Skipped, NotReached, TakenOut }
 
 /// <summary>
 /// The Scheduler (BK Audio Player's): holds the schedules (schedule.json), says when one is due (<see cref="Due"/>), works out the
-/// songs of a time (a folder's in turn), keeps the schedule log, and copies network / USB songs to this computer.
+/// songs of a time (its running order: songs, and folders each in turn), keeps the schedule log, and copies network / USB songs to this computer.
 /// Rules: a time plays once; a missed time is not played late, except within 2 minutes — with an "until", it still starts late
 /// until 30 seconds before it; a time whose "until" is after midnight still starts the next day; with "fade before" the time is
 /// handed over that many seconds early (the music fades out until the time). Times and songs can be skipped beforehand.
@@ -243,27 +243,21 @@ public sealed class SchedulerService : IDisposable
 
     public string CardWords(ScheduledEvent ev) => ev.OnMainCard ? "the player's sound card" : $"{(ev.CardName.Length > 0 ? ev.CardName : "another sound card")}, alongside the music";
 
-    /// <summary>"2 songs: Traffic jingle · Silence prayer" / "2 songs at random from “Bhajans” · 37 of 120 played" / "the music stops".</summary>
+    /// <summary>"2 songs: Traffic jingle · Silence prayer" / "2 songs at random from “Bhajans” · 37 of 120 played" / "3 lines: Jingle · 1 song from “Telugu” · …" / "the music stops".</summary>
     public string SongsWords(ScheduledEvent ev)
     {
         switch (ev.Source)
         {
             case ScheduleSource.Stop:
                 return "the music stops";
-            case ScheduleSource.Folder:
-            {
-                string folder = Path.GetFileName(ev.Folder.TrimEnd('\\', '/'));
-                string how = ev.Limit == "time" ? $"songs for {ev.Minutes} min" : $"{ev.PerRun} song{(ev.PerRun == 1 ? "" : "s")}";
-                string order = ev.Order == "name" ? "by name" : "at random";
-                string round = ev.Rot is { Total: > 0 } r ? $" · {r.Played.Count} of {r.Total} played" : "";
-                return $"{how} {order} from “{folder}”{round}";
-            }
             default:
             {
                 int n = ev.Songs.Count;
                 if (n == 0) return "no songs yet";
-                var names = ev.Songs.Take(3).Select(s => s.Title);
-                return $"{n} song{(n == 1 ? "" : "s")}: {string.Join(" · ", names)}{(n > 3 ? $" + {n - 3} more" : "")}";
+                if (n == 1 && ev.Songs[0].Turn is { } t)
+                    return $"{t.HowMany} {t.OrderWords} from “{ev.Songs[0].Title}”{(t.Rot is { Total: > 0 } r ? $" · {r.Played.Count} of {r.Total} played" : "")}";
+                var names = ev.Songs.Take(3).Select(SchedulePlan.LineWords);
+                return $"{SchedulePlan.CountWords(ev)}: {string.Join(" · ", names)}{(n > 3 ? $" + {n - 3} more" : "")}";
             }
         }
     }
@@ -303,12 +297,16 @@ public sealed class SchedulerService : IDisposable
         var parts = new List<string>
         {
             $"When: at {(ev.Times.Count == 0 ? "no time yet" : string.Join(", ", ev.Times.OrderBy(t => t.At).Select(t => t.Text)))} {DaysWords(ev, now)}.",
-            ev.Source == ScheduleSource.Folder
-                ? $"Songs: {SongsWords(ev)} (and its subfolders); no song plays again until every song of the folder has played."
-                : ev.Source == ScheduleSource.Stop ? "Songs: none — the music stops." : $"Songs: {string.Join(" · ", ev.Songs.Select(s => s.Title))}.",
+            ev.Source == ScheduleSource.Stop ? "Songs: none — the music stops."
+                : $"Songs{(ev.Songs.Count > 1 ? SchedulePlan.MixWords(ev.Mix) : "")}: {string.Join(" · ", ev.Songs.Select(l => l.Turn is { } t ? $"{t.HowMany} {t.OrderWords} from “{l.Title}”" : l.Title))}."
+                  + (ev.HasFolders ? " No song of a folder (and its subfolders) plays again until every song of it has played." : ""),
         };
-        if (ev.Source == ScheduleSource.Folder && ev.Rot is { } r)
-            parts.Add($"Round {Math.Max(1, r.Round)}: {r.Played.Count} of {r.Total} played{(r.Next.Count > 0 ? " · next: " + string.Join(" · ", r.Next.Select(f => ScheduledEvent.SongName(f))) : "")}{(r.Long > 0 ? $" · {r.Long} too long for {ev.Minutes} min, left out" : "")}.");
+        if (ev.HasFolders)
+            foreach (var line in ev.Songs)
+                if (line.Turn is { Rot: { } r } t)
+                    parts.Add($"“{line.Title}”, round {Math.Max(1, r.Round)}: {r.Played.Count} of {r.Total} played{(r.Next.Count > 0 ? " · next: " + string.Join(" · ", r.Next.Select(f => ScheduledEvent.SongName(f))) : "")}{(r.Long > 0 ? $" · {r.Long} too long for {t.Minutes} min, left out" : "")}.");
+        if (ev.Source == ScheduleSource.Songs && ev.OnePerTime && ev.Songs.Count > 1)
+            parts.Add($"Next line: {SchedulePlan.LineWords(ev.Songs[Math.Clamp(ev.NextLine, 0, ev.Songs.Count - 1)])}.");
         parts.Add($"Where: {CardWords(ev)}.");
         parts.Add($"How: {HowWords(ev)}.");
         var n = NextRun(ev, now);
@@ -359,7 +357,10 @@ public sealed class SchedulerService : IDisposable
 
     // ================================================================ the songs of a time
 
-    /// <summary>The songs a time plays (song skips taken out; a folder's picked in turn and counted). Null: nothing to play (logged).</summary>
+    /// <summary>
+    /// The songs a time plays, from its running order (song skips taken out; a folder's picked in turn and counted). A folder that can't
+    /// be read or has no song is left out and the rest plays; with one line each time, the line after it plays. Null: nothing to play (logged).
+    /// </summary>
     public async Task<IReadOnlyList<ScheduleSongToPlay>?> ResolveAsync(ScheduleFire fire)
     {
         var ev = fire.Event;
@@ -372,140 +373,229 @@ public sealed class SchedulerService : IDisposable
             Log.Write($"{head} — the music stops{tail}");
             return Array.Empty<ScheduleSongToPlay>();
         }
-        if (ev.Source == ScheduleSource.Songs)
-        {
-            var songs = new List<ScheduleSongToPlay>();
-            var off = new List<string>();
-            foreach (var s in ev.Songs)
-            {
-                if (skipped.Contains(s.Path) || (s.From != null && skipped.Contains(s.From))) { off.Add(s.Title); continue; }
-                string path = s.Path;
-                // the copy here is gone but its drive is there: from the drive
-                if (s.From != null && !File.Exists(path) && await Task.Run(() => File.Exists(s.From))) path = s.From;
-                songs.Add(new ScheduleSongToPlay(path, s.Title, ""));
-            }
-            var lines = new List<string> { $"{head} — {songs.Count} song{(songs.Count == 1 ? "" : "s")}{tail}" };
-            if (off.Count > 0) lines.Add($"     skipped beforehand (Coming up): {string.Join(" · ", off)}");
-            if (songs.Count == 0) lines.Add("     every song was skipped — nothing played");
-            Log.Write(lines.ToArray());
-            return songs.Count > 0 ? songs : null;
-        }
-        return await ResolveFolderAsync(fire, head, tail, skipped);
-    }
 
-    private async Task<IReadOnlyList<ScheduleSongToPlay>?> ResolveFolderAsync(ScheduleFire fire, string head, string tail, HashSet<string> skipped)
-    {
-        var ev = fire.Event;
-        string fname = Path.GetFileName(ev.Folder.TrimEnd('\\', '/'));
-        head += $" — from the folder “{fname}”, {(ev.Limit == "time" ? $"songs for {ev.Minutes} min" : $"{ev.PerRun} song{(ev.PerRun == 1 ? "" : "s")}")} {(ev.Order == "name" ? "by name" : "at random")}{tail}";
-        var (files, len) = await ScanAsync(ev);
-        List<string> pool;
-        if (files == null)
+        // ---- the folders are read, their next songs checked (chosen again when they are no longer right)
+        var pools = new Dictionary<ScheduleSong, List<string>>();
+        var bad = new Dictionary<ScheduleSong, string>();
+        if (ev.OnePerTime)
         {
-            // the folder can't be read now (a NAS that is off, a pendrive taken out): the next songs copied here still play
-            var next = ev.Rot?.Next ?? new List<string>();
-            if (next.Count == 0 || !next.All(r => Copies.CopyOf(Path.Combine(ev.Folder, r.Replace('/', Path.DirectorySeparatorChar))) is { } l && File.Exists(l)))
+            for (int tries = 0; tries < ev.Songs.Count; tries++)
             {
-                Message?.Invoke($"Scheduler: “{NameOf(ev)}” — the folder {fname} can’t be read now, so nothing played");
-                Log.Write(head, $"     ✕ the folder can’t be read now ({ev.Folder}) — nothing played");
-                return null;
+                var line = ev.Songs[Math.Clamp(ev.NextLine, 0, ev.Songs.Count - 1)];
+                if (line.Turn == null) break;
+                pools = ChooseNext(ev, await ScanAsync(new[] { line }));
+                if (!ev.Songs.Contains(line)) { tries = -1; pools.Clear(); bad.Clear(); continue; }        // (saved again in the editor meanwhile)
+                if (Trouble(line, pools) is not { } why) break;
+                bad[line] = why;
+                ev.NextLine = (ev.NextLine + 1) % ev.Songs.Count;
             }
-            pool = next.ToList();
         }
         else
         {
-            pool = ScheduleRotation.Refresh(ev, files, len, Rand);
-            if (pool.Count == 0)
-            {
-                string why = files.Count > 0 ? $"no song of the folder is short enough for {ev.Minutes} min" : "no songs in the folder";
-                Message?.Invoke($"Scheduler: “{NameOf(ev)}” — {why}");
-                Log.Write(head, $"     ✕ {why} — nothing played");
-                Save();
-                return null;
-            }
+            if (ev.HasFolders) pools = ChooseNext(ev, await ScanAsync(ev.Songs));
+            foreach (var line in ev.Songs)
+                if (line.Turn != null && Trouble(line, pools) is { } why) bad[line] = why;
         }
-        var rot = ev.Rot ??= new ScheduleRot();
-        var picks = rot.Next.ToList();
-        var off = picks.Where(skipped.Contains).ToList();
-        picks = picks.Where(p => !skipped.Contains(p)).ToList();
-        var lines = new List<string> { head, $"     round {Math.Max(1, rot.Round)}: {rot.Played.Count} of {(rot.Total > 0 ? rot.Total : pool.Count)} songs had played · {ev.Folder}" };
-        if (picks.Count > 0) lines.Add($"     picked: {string.Join(" · ", picks.Select(p => ScheduledEvent.SongName(p)))}");
-        if (off.Count > 0) lines.Add($"     skipped beforehand (Coming up): {string.Join(" · ", off.Select(p => ScheduledEvent.SongName(p)))} — not counted, they come another time");
-        if (picks.Count == 0)
+
+        // ---- the songs of this time
+        var now = new List<PlannedSong>();
+        var off = new List<PlannedSong>();
+        foreach (var p in SchedulePlan.Songs(ev))
         {
-            lines.Add("     every song was skipped — nothing played");
+            if (!p.IsKnown || p.Line == null || bad.ContainsKey(p.Line)) continue;
+            bool skip = skipped.Contains(p.Key) || (p.Line.From != null && skipped.Contains(p.Line.Path));
+            (skip ? off : now).Add(p);
+        }
+        var lines = new List<string> { $"{head} — {TimeWords(ev, now)}{tail}" };
+        foreach (var (line, why) in bad)
+        {
+            string left = now.Count > 0 ? "left out, the rest plays" : off.Count > 0 ? "left out" : "nothing played";
+            lines.Add($"     ✕ {why} ({line.Path}) — {left}");
+            Message?.Invoke($"Scheduler: “{NameOf(ev)}” — {why}{(now.Count > 0 ? ": it is left out, the rest plays" : ", so nothing played")}");
+        }
+        foreach (var line in ev.Songs.Where(l => l.Turn?.Rot != null && !bad.ContainsKey(l)))
+        {
+            var picks = now.Where(p => p.Line == line).Select(p => p.Title).ToList();
+            if (picks.Count == 0) continue;
+            var rot = line.Turn!.Rot!;
+            lines.Add($"     “{line.Title}”, round {Math.Max(1, rot.Round)}: {rot.Played.Count} of {(rot.Total > 0 ? rot.Total : rot.Next.Count)} songs had played · picked: {string.Join(" · ", picks)}");
+        }
+        if (off.Count > 0) lines.Add($"     skipped beforehand (Coming up): {string.Join(" · ", off.Select(p => p.Title))}{(off.Any(p => p.FromFolder) ? " — a folder's song is not counted, it comes another time" : "")}");
+        if (now.Count == 0)
+        {
+            if (off.Count > 0) lines.Add("     every song was skipped — nothing played");
+            else if (bad.Count == 0) lines.Add("     ✕ no songs — nothing played");
             Log.Write(lines.ToArray());
+            Save();
             return null;
         }
         Log.Write(lines.ToArray());
-        if (fire.Counted)
+
+        var songs = new List<ScheduleSongToPlay>();
+        foreach (var p in now)
         {
-            // counted at once (written now: a restart doesn't play them again in this round), the songs after them chosen
-            int round = rot.Round;
-            if (files != null)
+            if (p.FromFolder)
             {
-                ScheduleRotation.Advance(pool, rot, picks);
-                rot.Next = ScheduleRotation.Pick(pool, rot, ScheduleRotation.Limit.Of(ev, rot.Len), ev.Order, Rand);
+                songs.Add(new ScheduleSongToPlay(Copies.FolderPath(p.Line!.Path, p.Rel), p.Title, SchedulePlan.FullPath(p.Line, p.Rel)));
+                continue;
             }
-            else
+            var s = p.Line!;
+            string path = s.Path;
+            // the copy here is gone but its drive is there: from the drive
+            if (s.From != null && !File.Exists(path) && await Task.Run(() => File.Exists(s.From))) path = s.From;
+            songs.Add(new ScheduleSongToPlay(path, p.Title, ""));
+        }
+        if (fire.Counted && (ev.HasFolders || ev.Mix != ScheduleMix.All)) Count(ev, now, pools);
+        return songs;
+    }
+
+    /// <summary>"3 songs", "2 songs at random from the folder “Bhajans”", "4 songs, from line 2 of 3".</summary>
+    private static string TimeWords(ScheduledEvent ev, List<PlannedSong> songs)
+    {
+        if (ev.Songs.Count == 1 && ev.Songs[0].Turn is { } t) return $"from the {CategorySource.Word(ev.Songs[0].Path)} “{ev.Songs[0].Title}”, {t.HowMany} {t.OrderWords}";
+        string count = $"{songs.Count} song{(songs.Count == 1 ? "" : "s")}";
+        if (ev.Songs.Count < 2) return count;
+        if (ev.OnePerTime) return $"{count}, line {Math.Clamp(ev.NextLine, 0, ev.Songs.Count - 1) + 1} of {ev.Songs.Count}";
+        return ev.Mix == ScheduleMix.Shuffle ? count + ", shuffled" : count;
+    }
+
+    /// <summary>
+    /// Counted at once, when the time comes (written now: a restart doesn't play them again in this round): the songs count as played for
+    /// every line with their folder, the next songs are chosen, and the next line or order.
+    /// </summary>
+    private void Count(ScheduledEvent ev, List<PlannedSong> songs, Dictionary<ScheduleSong, List<string>> pools)
+    {
+        var said = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var taken = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in ev.Songs)
+        {
+            if (line.Turn is not { Rot: { } rot } turn) continue;
+            var others = Taken(taken, line);
+            var picks = songs.Where(p => p.FromFolder && string.Equals(p.Line!.Path, line.Path, StringComparison.OrdinalIgnoreCase)).Select(p => p.Rel).Distinct().ToList();
+            int round = rot.Round;
+            if (picks.Count > 0 && pools.TryGetValue(line, out var pool))
             {
+                var limit = ScheduleRotation.Limit.Of(turn, rot.Len);
+                ScheduleRotation.Advance(pool, rot, picks.Where(pool.Contains).ToList());
+                if (songs.Any(p => p.Line == line) || !ScheduleRotation.NextValid(pool, rot, limit, others))
+                    rot.Next = ScheduleRotation.Pick(pool, rot, limit, turn.Order, Rand, others);
+            }
+            else if (picks.Count > 0)
+            {
+                // (the folder can't be read now: its songs were copied here before)
                 rot.Played = rot.Played.Union(picks).ToList();
                 rot.Last = picks;
                 rot.Next = new();
                 if (rot.Total > 0 && rot.Played.Count >= rot.Total) { rot.Played = new(); rot.Round++; }
             }
-            if (rot.Round > round) Log.Write($"     every song of “{fname}” has now been picked — round {rot.Round} begins");
-            Save();
-            RefreshTexts(Now());
-            _ = Copies.SyncAsync(() => Events.ToList());
+            if (rot.Round > round && said.Add(line.Path)) Log.Write($"     every song of “{line.Title}” has now been picked — round {rot.Round} begins");
+            others.UnionWith(rot.Next);
         }
-        return picks.Select(p => new ScheduleSongToPlay(Copies.FolderPath(ev.Folder, p), ScheduledEvent.SongName(p), p)).ToList();
-    }
-
-    /// <summary>The folder's songs (null: it can't be read now) and, with "minutes", their lengths — read away from the UI thread.</summary>
-    private async Task<(List<string>? Files, Dictionary<string, double> Len)> ScanAsync(ScheduledEvent ev)
-    {
-        string folder = ev.Folder;
-        bool time = ev.Limit == "time";
-        var known = ev.Rot?.Len is { } l ? new Dictionary<string, double>(l) : new Dictionary<string, double>();
-        var measure = Measure;
-        var work = Task.Run(() =>
-        {
-            var files = string.IsNullOrEmpty(folder) ? null : FolderQueue.Scan(folder, sub: true);
-            if (files != null && time)
-            {
-                var have = files.ToHashSet(StringComparer.Ordinal);
-                foreach (var k in known.Keys.Where(k => !have.Contains(k)).ToList()) known.Remove(k);
-                foreach (var f in files)
-                {
-                    if (known.TryGetValue(f, out var d) && d > 0) continue;
-                    d = measure(Path.Combine(folder, f.Replace('/', Path.DirectorySeparatorChar)));
-                    if (d > 0) known[f] = Math.Round(d * 10) / 10;
-                }
-            }
-            return (files, known);
-        });
-        var done = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(60)));
-        return done == work ? work.Result : (null, known);
-    }
-
-    /// <summary>Every folder schedule's folder read again (its round and next songs).</summary>
-    public async Task RefreshFoldersAsync()
-    {
-        foreach (var ev in Events.Where(e => e.IsFolder).ToList()) await RefreshRotationAsync(ev);
+        SchedulePlan.Advance(ev, Rand);
+        Save();
         RefreshTexts(Now());
         _ = Copies.SyncAsync(() => Events.ToList());
     }
 
-    /// <summary>A folder schedule's folder read again; the next songs chosen when needed (<paramref name="another"/>: other songs). False: it can't be read.</summary>
+    private static HashSet<string> Taken(Dictionary<string, HashSet<string>> taken, ScheduleSong line)
+        => taken.TryGetValue(line.Path, out var t) ? t : taken[line.Path] = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The next songs of every folder that was read (<paramref name="another"/>: other songs for these lines); two lines with the same folder
+    /// don't choose the same song. Returns the songs each line can play.
+    /// </summary>
+    private Dictionary<ScheduleSong, List<string>> ChooseNext(ScheduledEvent ev, Dictionary<string, FolderScan> scans, Func<ScheduleSong, bool>? another = null)
+    {
+        var pools = new Dictionary<ScheduleSong, List<string>>();
+        var taken = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in ev.Songs)
+        {
+            if (line.Turn is not { } turn) continue;
+            var others = Taken(taken, line);
+            if (scans.TryGetValue(line.Path, out var scan) && scan.Files != null)
+                pools[line] = ScheduleRotation.Refresh(turn, scan.Files, scan.Len, Rand, another?.Invoke(line) == true, others);
+            if (turn.Rot != null) others.UnionWith(turn.Rot.Next);
+        }
+        return pools;
+    }
+
+    /// <summary>Why a folder line has nothing to play now (null: it has).</summary>
+    private string? Trouble(ScheduleSong line, Dictionary<ScheduleSong, List<string>> pools)
+    {
+        if (pools.TryGetValue(line, out var pool))
+            return pool.Count > 0 ? null
+                : line.Turn!.Rot is { Long: > 0 } ? $"no song of the {CategorySource.Word(line.Path)} “{line.Title}” is short enough for {line.Turn.Minutes} min"
+                : $"no songs in the {CategorySource.Word(line.Path)} “{line.Title}”";
+        // the folder can't be read now (a NAS that is off, a pendrive taken out): the next songs copied here still play
+        return NextAreHere(line) ? null : CategorySource.Is(line.Path) ? $"the category “{line.Title}” is not in the database" : $"the folder “{line.Title}” can’t be read now";
+    }
+
+    private bool NextAreHere(ScheduleSong line)
+        => line.Turn?.Rot is { Next.Count: > 0 } rot && rot.Next.All(r => Copies.CopyOf(SchedulePlan.FullPath(line, r)) is { } l && File.Exists(l));
+
+    private sealed record FolderScan(List<string>? Files, Dictionary<string, double> Len);
+
+    /// <summary>
+    /// The songs of the folders of these lines (Files null: it can't be read now) and, with "minutes", their lengths — read away from the
+    /// UI thread, the folders side by side, each once. A folder whose next songs are copied here is not waited for long (its drive may be gone).
+    /// </summary>
+    private async Task<Dictionary<string, FolderScan>> ScanAsync(IEnumerable<ScheduleSong> lines)
+    {
+        var measure = Measure;
+        var work = new Dictionary<string, Task<FolderScan>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var g in lines.Where(l => l.Turn != null).GroupBy(l => l.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            bool time = g.Any(l => l.Turn!.ByTime);
+            var known = new Dictionary<string, double>();
+            foreach (var l in g)
+                if (l.Turn!.Rot?.Len is { } len)
+                    foreach (var kv in len) known[kv.Key] = kv.Value;
+            work[g.Key] = OneAsync(g.Key, time, known, TimeSpan.FromSeconds(g.All(NextAreHere) ? 5 : 60));
+        }
+        await Task.WhenAll(work.Values);
+        return work.ToDictionary(kv => kv.Key, kv => kv.Value.Result, StringComparer.OrdinalIgnoreCase);
+
+        async Task<FolderScan> OneAsync(string folder, bool time, Dictionary<string, double> known, TimeSpan wait)
+        {
+            var read = Task.Run(() =>
+            {
+                var len = new Dictionary<string, double>(known);
+                var files = string.IsNullOrEmpty(folder) ? null : FolderQueue.Scan(folder, sub: true);
+                if (files != null && time)
+                {
+                    var have = files.ToHashSet(StringComparer.Ordinal);
+                    foreach (var k in len.Keys.Where(k => !have.Contains(k)).ToList()) len.Remove(k);
+                    foreach (var f in files)
+                    {
+                        if (len.TryGetValue(f, out var d) && d > 0) continue;
+                        d = measure(Path.Combine(folder, f.Replace('/', Path.DirectorySeparatorChar)));
+                        if (d > 0) len[f] = Math.Round(d * 10) / 10;
+                    }
+                }
+                return new FolderScan(files, len);
+            });
+            var done = await Task.WhenAny(read, Task.Delay(wait));
+            return done == read ? read.Result : new FolderScan(null, known);
+        }
+    }
+
+    /// <summary>The folders of every schedule read again (their rounds and next songs).</summary>
+    public async Task RefreshFoldersAsync()
+    {
+        foreach (var ev in Events.Where(e => e.HasFolders).ToList()) await RefreshRotationAsync(ev);
+        RefreshTexts(Now());
+        _ = Copies.SyncAsync(() => Events.ToList());
+    }
+
+    /// <summary>A schedule's folders read again; the next songs chosen when needed (<paramref name="another"/>: other songs for the next time). False: none can be read.</summary>
     public async Task<bool> RefreshRotationAsync(ScheduledEvent ev, bool another = false)
     {
-        if (!ev.IsFolder) return false;
-        var (files, len) = await ScanAsync(ev);
-        if (files == null) return false;
-        ScheduleRotation.Refresh(ev, files, len, Rand, another);
+        if (!ev.HasFolders) return false;
+        var scans = await ScanAsync(ev.Songs);
+        var coming = SchedulePlan.Songs(ev).Select(p => p.Line).ToHashSet();
+        ChooseNext(ev, scans, another ? coming.Contains : null);
         Save();
-        return true;
+        return scans.Values.Any(s => s.Files != null);
     }
 
     // ================================================================ what happened (the runner says)
@@ -522,10 +612,14 @@ public sealed class SchedulerService : IDisposable
         }
         string what = outcome == SongOutcome.TakenOut ? "taken out  " : outcome == SongOutcome.NotReached ? "not played " : "skipped    ";
         string when = from != null ? $" — {T(from)}–{T(to)}, after {ScheduleLog.Length(secs)}{(dur > 0 ? " of " + ScheduleLog.Length(dur) : "")}" : "";
-        bool fold = ev.IsFolder && rel.Length > 0 && counted;
+        bool fold = rel.Length > 0 && counted;
         Log.Write($"     ⤼ {what}  {title}{when}{(why.Length > 0 ? $" ({why})" : "")}{(fold ? " · not counted: it comes another time" : "")}");
         // a folder's song that was counted when its time came but didn't play: not counted any more, so it comes another time
-        if (fold && ev.Rot != null && ev.Rot.Played.Remove(rel)) { Save(); RefreshTexts(Now()); }
+        if (!fold) return;
+        int back = 0;
+        foreach (var line in ev.Songs)
+            if (line.Turn?.Rot is { } rot) back += rot.Played.RemoveAll(r => string.Equals(SchedulePlan.FullPath(line, r), rel, StringComparison.OrdinalIgnoreCase));
+        if (back > 0) { Save(); RefreshTexts(Now()); }
     }
 
     /// <summary>A time's scheduled songs are over: how it ended, and what followed.</summary>
@@ -552,7 +646,8 @@ public sealed class SchedulerService : IDisposable
         bool many = wholeDay && keys.Distinct().Count() > 1;
         Log.Write($"·  Coming up: “{NameOf(ev)}” {(many ? $"— all its times on {key[..10]} skipped" : $"at {time} ({key[..10]}) will be skipped")}");
         RefreshTexts(Now());
-        return many ? $"“{NameOf(ev)}” skipped today" : $"“{NameOf(ev)}” at {time} skipped";
+        string on = key.StartsWith(Now().ToString("yyyy-MM-dd"), StringComparison.Ordinal) ? "" : $" on {DateTime.Parse(key[..10], System.Globalization.CultureInfo.InvariantCulture).ToString("ddd d MMMM", System.Globalization.CultureInfo.InvariantCulture)}";
+        return many ? $"“{NameOf(ev)}” skipped{(on.Length > 0 ? on : " today")}" : $"“{NameOf(ev)}” at {time}{on} skipped";
     }
 
     public string Unskip(ScheduledEvent ev, string key)
@@ -564,7 +659,7 @@ public sealed class SchedulerService : IDisposable
         return $"“{NameOf(ev)}” at {Label(key)} plays again";
     }
 
-    /// <summary>Skips one song of one time (or undoes it). A folder's song: it is not counted, it comes another time.</summary>
+    /// <summary>Skips one song of one time (or undoes it); <paramref name="song"/>: its key (<see cref="PlannedSong"/>). A folder's song: it is not counted, it comes another time.</summary>
     public string SkipSong(ScheduledEvent ev, string key, string song, bool on = true)
     {
         var all = ev.SongSkips.Where(kv => kv.Key.Length >= 10 && string.CompareOrdinal(kv.Key[..10], Now().Date.AddDays(-1).ToString("yyyy-MM-dd")) >= 0)
@@ -574,54 +669,57 @@ public sealed class SchedulerService : IDisposable
         if (cur.Count > 0) all[key] = cur.TakeLast(200).ToList(); else all.Remove(key);
         ev.SongSkips = all;
         Save();
-        string nm = ScheduledEvent.SongName(song);
+        var planned = SchedulePlan.Songs(ev).FirstOrDefault(p => string.Equals(p.Key, song, StringComparison.OrdinalIgnoreCase));
+        string nm = planned?.Title ?? ScheduledEvent.SongName(SchedulePlan.PathOf(song));
         Log.Write($"·  Coming up: “{NameOf(ev)}” at {Label(key)} — “{nm}” {(on ? "will be skipped" : "skip undone, it plays")}");
         Changed?.Invoke();
-        return on ? $"“{nm}” skipped at {Label(key)}{(ev.IsFolder ? " — it comes another time" : "")}" : $"“{nm}” plays at {Label(key)} again";
+        return on ? $"“{nm}” skipped at {Label(key)}{(planned?.FromFolder == true ? " — it comes another time" : "")}" : $"“{nm}” plays at {Label(key)} again";
     }
 
     public bool IsSongSkipped(ScheduledEvent ev, string key, string song)
         => ev.SongSkips.TryGetValue(key, out var l) && l.Contains(song, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>A folder: other songs for the next time.</summary>
+    /// <summary>Other songs of its folders for the next time.</summary>
     public async Task<string> AnotherAsync(ScheduledEvent ev)
     {
         if (!await RefreshRotationAsync(ev, another: true)) return "The folder can’t be read now";
-        var names = string.Join(" · ", (ev.Rot?.Next ?? new()).Select(f => ScheduledEvent.SongName(f)));
+        var names = string.Join(" · ", SchedulePlan.Songs(ev).Where(p => p.FromFolder).Select(p => p.Title));
         Log.Write($"·  Coming up: “{NameOf(ev)}” — other songs picked: {names}");
         RefreshTexts(Now());
         _ = Copies.SyncAsync(() => Events.ToList());
         return $"Next: {names}";
     }
 
-    /// <summary>A folder: another song in place of one of the next songs.</summary>
+    /// <summary>Another song of its folder in place of one of the next songs (<paramref name="song"/>: its key).</summary>
     public async Task<string> SwapAsync(ScheduledEvent ev, string song)
     {
-        var (files, len) = await ScanAsync(ev);
-        if (files == null) return "The folder can’t be read now";
-        var pool = ScheduleRotation.Refresh(ev, files, len, Rand);
-        if (ev.Rot == null || !ev.Rot.Next.Contains(song)) return "That song is no longer one of the next songs";
-        var put = ScheduleRotation.Swap(ev, pool, song, Rand);
-        if (put.Count == 0) return ev.Limit == "time" ? "No other song fits in the time left" : "There is no other song in the folder";
+        PlannedSong? Find() => SchedulePlan.Songs(ev).FirstOrDefault(p => p.FromFolder && string.Equals(p.Key, song, StringComparison.OrdinalIgnoreCase));
+        if (Find()?.Line is not { } first) return "That song is no longer one of the next songs";
+        var pools = ChooseNext(ev, await ScanAsync(new[] { first }));
+        if (Find() is not { Line: { Turn: { } turn } line } was) return "That song is no longer one of the next songs";
+        if (!pools.TryGetValue(line, out var pool)) return "The folder can’t be read now";
+        var others = ev.Songs.Where(l => l != line && l.Turn?.Rot != null && string.Equals(l.Path, line.Path, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(l => l.Turn!.Rot!.Next).ToHashSet(StringComparer.Ordinal);
+        var put = ScheduleRotation.Swap(turn, pool, was.Rel, Rand, others);
+        if (put.Count == 0) return turn.ByTime ? "No other song fits in the time left" : $"There is no other song in the {CategorySource.Word(line.Path)}";
         Save();
         string names = string.Join(" · ", put.Select(f => $"“{ScheduledEvent.SongName(f)}”"));
-        Log.Write($"·  Coming up: “{NameOf(ev)}” — “{ScheduledEvent.SongName(song)}” swapped for {names} (it stays unplayed: it comes another time)");
+        Log.Write($"·  Coming up: “{NameOf(ev)}” — “{was.Title}” swapped for {names} (it stays unplayed: it comes another time)");
         RefreshTexts(Now());
         _ = Copies.SyncAsync(() => Events.ToList());
-        return $"“{ScheduledEvent.SongName(song)}” → {string.Join(" · ", put.Select(f => ScheduledEvent.SongName(f)))}";
+        return $"“{was.Title}” → {string.Join(" · ", put.Select(f => ScheduledEvent.SongName(f)))}";
     }
 
-    /// <summary>A folder: a new round — every song of the folder can play again.</summary>
-    public async Task<string> RestartRoundAsync(ScheduledEvent ev)
+    /// <summary>A new round of a folder of a schedule: every song of it can play again (on every line with this folder).</summary>
+    public async Task<string> RestartRoundAsync(ScheduledEvent ev, string folder)
     {
-        if (!ev.IsFolder) return "";
-        int round = ev.Rot?.Round ?? 1;
-        ev.Rot = new ScheduleRot { Round = round + 1 };
+        var lines = ev.Songs.Where(l => l.Turn != null && string.Equals(l.Path, folder, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (lines.Count == 0) return "";
+        foreach (var l in lines) l.Turn!.Rot = new ScheduleRot { Round = (l.Turn.Rot?.Round ?? 1) + 1 };
         await RefreshRotationAsync(ev);
-        Save();
-        Log.Write($"·  “{NameOf(ev)}”: round started again by hand — every song of “{Path.GetFileName(ev.Folder.TrimEnd('\\', '/'))}” can play again");
+        Log.Write($"·  “{NameOf(ev)}”: round started again by hand — every song of “{lines[0].Title}” can play again");
         RefreshTexts(Now());
-        return "A new round: every song of the folder can play again";
+        return $"“{lines[0].Title}”: a new round, every song of the {CategorySource.Word(lines[0].Path)} can play again";
     }
 
     private static string Label(string key) => key.Length >= 19 && TimeSpan.TryParse(key[11..], out var t) ? ScheduledEvent.Clock(t) : key;
@@ -630,7 +728,7 @@ public sealed class SchedulerService : IDisposable
     private IEnumerable<string> KeepRecent(IEnumerable<string> keys)
     {
         string y = Now().Date.AddDays(-1).ToString("yyyy-MM-dd");
-        return keys.Where(k => k.Length >= 10 && string.CompareOrdinal(k[..10], y) >= 0).TakeLast(50);
+        return keys.Where(k => k.Length >= 10 && string.CompareOrdinal(k[..10], y) >= 0).TakeLast(1000);      // (the calendar skips days ahead, too)
     }
 
     // ================================================================ "Play now" and overlaps
@@ -660,20 +758,21 @@ public sealed class SchedulerService : IDisposable
         switch (ev.Source)
         {
             case ScheduleSource.Stop: return TimeSpan.Zero;
-            case ScheduleSource.Folder:
-                return ev.Limit == "time" ? TimeSpan.FromMinutes(ev.Minutes) : TimeSpan.FromSeconds(ev.PerRun * UnknownSongSeconds);
             default:
-                double secs = 0;
-                foreach (var s in ev.Songs)
-                {
-                    if (!_lengths.TryGetValue(s.Path, out var d))
-                    {
-                        d = ScheduleCopies.IsYouTube(s.Path) ? 0 : Measure(s.Path);
-                        _lengths[s.Path] = d;
-                    }
-                    secs += d > 0 ? d : UnknownSongSeconds;
-                }
-                return TimeSpan.FromSeconds(secs);
+                // (one line each time: the longest)
+                var lengths = ev.Songs.Select(SecondsOf).ToList();
+                return TimeSpan.FromSeconds(lengths.Count == 0 ? 0 : ev.OnePerTime ? lengths.Max() : lengths.Sum());
+        }
+
+        double SecondsOf(ScheduleSong s)
+        {
+            if (s.Turn is { } turn) return turn.ByTime ? turn.Minutes * 60 : turn.PerRun * UnknownSongSeconds;
+            if (!_lengths.TryGetValue(s.Path, out var d))
+            {
+                d = ScheduleCopies.IsYouTube(s.Path) ? 0 : Measure(s.Path);
+                _lengths[s.Path] = d;
+            }
+            return d > 0 ? d : UnknownSongSeconds;
         }
     }
 
@@ -719,11 +818,11 @@ public sealed class SchedulerService : IDisposable
     /// <summary>What is wrong with a schedule the editor wants to save (null: nothing).</summary>
     public static string? Check(ScheduledEvent ev)
     {
-        if (ev.Source == ScheduleSource.Folder)
+        if (ev.Source == ScheduleSource.Songs)
         {
-            if (string.IsNullOrWhiteSpace(ev.Folder) || !Path.IsPathFullyQualified(ev.Folder)) return "Choose the folder";
+            if (ev.Songs.Count == 0) return "Add at least one song or folder";
+            if (ev.Songs.Any(l => l.Turn != null && !Path.IsPathFullyQualified(l.Path) && CategorySource.Parse(l.Path) == null)) return "Choose the folder";
         }
-        else if (ev.Source == ScheduleSource.Songs && ev.Songs.Count == 0) return "Add at least one song";
         if (ev.Times.Count == 0) return "Add at least one time";
         if (ev.Repeat == ScheduleRepeat.Date && ev.Date == null) return "Choose the date";
         if (ev.Repeat == ScheduleRepeat.Days && ev.Days == DayFlags.None) return "Choose at least one day";
@@ -740,6 +839,7 @@ public sealed class SchedulerService : IDisposable
     {
         edited.Clean();
         ScheduledEvent ev;
+        bool newMix = existing == null || existing.Mix != edited.Mix;
         if (existing != null && Events.Contains(existing))
         {
             existing.TakeSettings(edited);
@@ -754,12 +854,17 @@ public sealed class SchedulerService : IDisposable
             Events.Add(edited);
             ev = edited;
         }
+        if (newMix)
+        {
+            ev.Seed = Rand.Next();
+            ev.NextLine = ev.Mix == ScheduleMix.Random && ev.Songs.Count > 0 ? Rand.Next(ev.Songs.Count) : 0;
+        }
         Save();
         var now = Now();
         RefreshTexts(now);
         var n = NextRun(ev, now);
         int toCopy = ev.Songs.Count(s => { try { return Copies.CopySource(s) != null; } catch { return false; } });
-        if (ev.IsFolder) _ = RefreshAfterSaveAsync(ev);
+        if (ev.HasFolders) _ = RefreshAfterSaveAsync(ev);
         else _ = Copies.SyncAsync(() => Events.ToList(), announce: true);
         return $"Saved “{NameOf(ev)}”" + (n is { } at ? $" — next: {(at.Date == now.Date ? "today" : at.ToString("yyyy-MM-dd"))} {ScheduledEvent.Clock(at.TimeOfDay)}" : "")
                + (toCopy > 0 ? $" · copying {(toCopy == 1 ? "1 song" : $"{toCopy} songs")} to this computer" : "");

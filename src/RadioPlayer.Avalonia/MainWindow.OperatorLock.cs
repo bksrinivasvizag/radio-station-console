@@ -76,7 +76,7 @@ public partial class MainWindow
     /// <summary>A part the lock closes is open on screen (Settings, Show / hide, Auto program, a schedule editor).</summary>
     private bool OpLockInUse()
     {
-        if (_settingsWindow != null || _autoWindow is { IsVisible: true } || _recSchedWin != null) return true;
+        if (_settingsWindow != null || _autoWindow is { IsVisible: true } || _recSchedWin != null || AutoTabAsks) return true;
         foreach (var w in OpenWindows)
             if (w is ShowHideWindow or EventEditorWindow || Equals(w.Tag, OpLockedTag)) return true;
         return false;
@@ -102,6 +102,7 @@ public partial class MainWindow
             foreach (var w in OpenWindows.OfType<ShowHideWindow>().ToList()) w.Close();
             _autoWindow?.Close();
             _recSchedWin?.Close();
+            CloseAdWindows();
         }
         catch (InvalidOperationException) { }       // (a window already closing)
         OpLockUi();
@@ -113,6 +114,7 @@ public partial class MainWindow
     private void OpLockUi()
     {
         if (_opLock == null) return;
+        AutoTabLock();
         bool on = _opLock.IsEnabled, open = _opLock.IsOpen(DateTime.Now);
         OpLockButton.IsVisible = on && !_vis.Visibility.IsHidden(_opBtnKey);
         if (on)

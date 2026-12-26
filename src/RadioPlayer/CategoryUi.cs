@@ -71,6 +71,16 @@ public static class CategoryUi
         return t;
     }
 
+    /// <summary>A drop-down that may hold hundreds of categories: it makes only the rows that show, so it opens at once.</summary>
+    public static ComboBox Long(ComboBox box)
+    {
+        var panel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(VirtualizingStackPanel)));
+        panel.Seal();
+        box.ItemsPanel = panel;
+        box.MaxDropDownHeight = 460;
+        return box;
+    }
+
     /// <summary>A round colour dot; an empty colour draws a hollow ring.</summary>
     public static FrameworkElement Dot(string? hex, double size = 9)
     {
@@ -131,6 +141,37 @@ public static class CategoryUi
         return b;
     }
 
+    /// <summary>The ⋯ button of a narrow place: its menu does what the buttons do that have no room there.</summary>
+    public static Button MoreButton(Func<IEnumerable<Button>> buttons)
+    {
+        var more = new Button { Content = "⋯", ToolTip = "More", Padding = new Thickness(11, 6, 11, 6), Margin = new Thickness(0, 0, 8, 4) };
+        more.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom };
+            foreach (var b in buttons())
+            {
+                var item = new MenuItem { Header = b.Content, IsEnabled = b.IsEnabled, ToolTip = b.ToolTip };
+                item.Click += (_, _) => b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, b));
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        };
+        return more;
+    }
+
+    /// <summary>Something wider than a narrow box: it scrolls sideways, and the mouse wheel still scrolls the page it stands on.</summary>
+    public static ScrollViewer Sideways(FrameworkElement wide)
+    {
+        var s = new ScrollViewer { Content = wide, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        s.PreviewMouseWheel += (_, e) =>
+        {
+            if (VisualTreeHelper.GetParent(s) is not UIElement page) return;
+            e.Handled = true;
+            page.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = UIElement.MouseWheelEvent, Source = s });
+        };
+        return s;
+    }
+
     /// <summary>A toggle that turns bright yellow with a ring when on (the app's "on" look).</summary>
     public static ToggleButton OnToggle(string text, bool on, string? tip = null)
         => new() { Content = text, IsChecked = on, Style = Ui.Style("ModeToggle"), Padding = new Thickness(10, 0, 10, 0), Height = 26, ToolTip = tip };
@@ -187,7 +228,8 @@ public static class CategoryUi
     };
 
     /// <summary>Asks for a new value's name; checks that the list has no value of that name yet. Null = cancelled.</summary>
-    public static string? AskName(Window owner, LibraryService lib, string title, string prompt, TrackKind kind, int list, string start = "", int exceptId = 0)
+    public static string? AskName(Window owner, LibraryService lib, string title, string prompt, TrackKind kind, int list, string start = "", int exceptId = 0,
+        int parentId = 0)
     {
         string text = start;
         while (true)
@@ -196,8 +238,8 @@ public static class CategoryUi
             if (name == null) return null;
             name = name.Trim();
             if (name.Length == 0) return null;
-            if (!lib.CategoryNameTaken(name, kind, list, exceptId)) return name;
-            Ui.Warn(owner, $"“{name}” is already in this list.");
+            if (!lib.CategoryNameTaken(name, kind, list, exceptId, parentId)) return name;
+            Ui.Warn(owner, $"“{name}” is already there.");
             text = name;
         }
     }

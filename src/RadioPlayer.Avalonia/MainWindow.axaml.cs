@@ -58,9 +58,12 @@ public partial class MainWindow : Window
         _output.Back += OnOutputBack;
         _playlist = new PlaylistController(_engine, _settings, ui);
         _playlist.Folders = new FolderQueue(System.IO.Path.Combine(AppSettings.DataDir, "folder-rounds.json"));   // folders in the playlist (their rounds)
+        _playlist.Silence = new SilenceStore(System.IO.Path.Combine(AppSettings.DataDir, "silence.json"));       // (Skip silence: where the sound of each song begins and ends)
         _library = new LibraryService();
+        CategorySource.Songs = _library.SongsOfCategory;         // (a category of the database can stand in the playlist and in a schedule, like a folder)
         _scheduler = new SchedulerService(ui);
         _runner = new ScheduleRunner(_playlist, _engine, _scheduler, _settings, ui);
+        _ads = new AdService(ui);
         _cart = new CartWallService();
         _log = new BroadcastLog(_settings);
 
@@ -89,6 +92,7 @@ public partial class MainWindow : Window
         AddSearchClear(YtBox, YtBoxHost);
         InitFolderEntries();
         InitScheduler();
+        InitAds();
         InitOperatorLock();
         InitBrand();
         InitUpdates();
@@ -122,6 +126,7 @@ public partial class MainWindow : Window
         _uiTimer.Start();
         _searchDebounce.Tick += (_, _) => { _searchDebounce.Stop(); RunSearch(); };
         _scheduler.Start();
+        _ads.Start();
 
         RunSearch();
         UpdatePlaylistSummary();
@@ -151,7 +156,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_engine.HasTrack && !_exitAuthorized && !_rec.IsRecording)     // a typed code is the confirmation, no second question
+        if (_engine.HasTrack && !_exitAuthorized && !_rec.IsRecording && !_rack.AnyRecording)     // a typed code is the confirmation, no second question
         {
             if (!Ui.Confirm(this, $"Audio is playing. Close {AppSettings.AppName} and stop the broadcast?")) { e.Cancel = true; return; }
         }
@@ -164,6 +169,9 @@ public partial class MainWindow : Window
             ReadSettingsFromUi();
             _settings.Save();
             _scheduler.Save();
+            _runner.Closing();                  // (what was heard of an ad on air, and those that wait, go into the ads log)
+            _ads.Dispose();
+            _autoView?.SaveNow();
             Directory.CreateDirectory(AppSettings.DataDir);
             if (_playlist.Items.Count > 0) _playlist.Save(AutosavePath);
             else if (File.Exists(AutosavePath)) File.Delete(AutosavePath);
@@ -296,12 +304,13 @@ public partial class MainWindow : Window
         _engine.CartStarted += v => ui.Post(_ =>
         {
             if (v.Tag is CartPad pad) pad.IsPlaying = true;
-            CartText.Text = "♪ " + System.IO.Path.GetFileNameWithoutExtension(v.Path);
+            (_cartName, _cartIsJingle) = (System.IO.Path.GetFileNameWithoutExtension(v.Path), v.Tag is CartPad);
+            ShowIdleWords();
         }, null);
         _engine.CartEnded += v => ui.Post(_ =>
         {
             if (v.Tag is CartPad pad) { pad.IsPlaying = false; _padVoices.Remove(pad); }
-            if (_engine.ActiveCarts == 0) CartText.Text = "";
+            ShowIdleWords();
         }, null);
 
     }
@@ -416,6 +425,7 @@ public partial class MainWindow : Window
 
         _tick++;
         if (_tick % 6 == 0) PlayerBarTick(now);                  // about twice a second: Stop at, the silence note, the sleep timer
+        if (_tick % 3 == 0) FitPeaks();
         if (_tick % 3 == 0) UpdateComingUp(now);                 // a few times a second: the "in 2:31" countdown
         if (_tick % 12 == 0) RefreshStrip(now);                  // about every second
         if (_tick % 60 == 0)                                     // about every 5 s
@@ -425,7 +435,7 @@ public partial class MainWindow : Window
             RefreshNextHour();
             RefreshTimeline();
         }
-        if (_tick % 750 == 0) RefreshAutoToday();               // about every minute
+        if (_tick % 750 == 0) { RefreshAutoToday(); AutoTabFollow(); }               // about every minute
     }
 
     /// <summary>A time as on a player deck (the On-air card): 01:06, 1:02:05.</summary>
@@ -602,6 +612,7 @@ public partial class MainWindow : Window
         if (PlaylistGrid.SelectedItem is not PlaylistItem item) return;
         int from = _playlist.Items.IndexOf(item);
         _playlist.Move(from, from + delta);
+        ShowPlaylistOrder();
         PlaylistGrid.SelectedItem = item;
         PlaylistGrid.ScrollIntoView(item, null);
     }
@@ -648,15 +659,20 @@ public partial class MainWindow : Window
     /// </summary>
     internal static void MarkSearch(TextBox box, Control? icon, bool on)
     {
+        // (the colours follow the theme until they are let go: only clearing them left the box red when it was emptied)
+        if (SearchMarked.TryGetValue(box, out var held))
+        {
+            if (on) return;
+            foreach (var h in held) h.Dispose();
+        }
         if (on)
         {
-            box.SetResourceReference(BorderBrushProperty, "SearchOnBrush");
-            box.SetResourceReference(BackgroundProperty, "SearchOnBgBrush");
-            box.SetResourceReference(ForegroundProperty, "SearchOnBrush");
+            IDisposable Follow(AvaloniaProperty property, string key) => box.Bind(property, box.GetResourceObservable(key));
+            var follow = new[] { Follow(BorderBrushProperty, "SearchOnBrush"), Follow(BackgroundProperty, "SearchOnBgBrush"), Follow(ForegroundProperty, "SearchOnBrush") };
             box.FontWeight = FontWeight.SemiBold;
             // (also while typing in it: the focused / hover colours of the box are the search colours, as WPF's own did)
             SetSearchOnKeys(box);
-            SearchMarked.AddOrUpdate(box, SearchMarked);
+            SearchMarked.AddOrUpdate(box, follow);
             if (!_searchThemeHooked)
             {
                 _searchThemeHooked = true;
@@ -677,7 +693,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>The search boxes marked now (their focused / hover colours are set again when the theme changes).</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextBox, object> SearchMarked = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextBox, IDisposable[]> SearchMarked = new();
     private static bool _searchThemeHooked;
 
     private static void SetSearchOnKeys(TextBox box)
@@ -697,7 +713,7 @@ public partial class MainWindow : Window
                 // the play history keeps its own order; the search words and filters still apply
                 var terms = (q.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 results = CollTracks(ScopeColl).Where(t =>
-                    (q.Kind == null || t.Kind == q.Kind) && PassesListFilters(t, q, _catById) && (!q.OnlyBookmarked || t.Bookmarked) &&
+                    (q.Kind == null || t.Kind == q.Kind) && PassesListFilters(t, q, _catTree) && (!q.OnlyBookmarked || t.Bookmarked) &&
                     terms.All(w => $"{t.Title} {t.Artist} {t.Album} {t.Genre}".Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
             }
             else results = _library.Search(q);

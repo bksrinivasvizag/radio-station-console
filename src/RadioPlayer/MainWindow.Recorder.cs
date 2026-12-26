@@ -35,13 +35,13 @@ public partial class MainWindow
     private string _recProblem = "";
     private bool _recBusy, _recStopping, _recSilentSaid, _recAwake, _recFillingSettings;
     private DateTime _recSplitAt = DateTime.MaxValue, _recDiskAt;
-    private List<AudioDevice> _recInputs = new();
 
     private RecordingOptions RecOpt => _settings.Recording;
 
     private void InitRecorder()
     {
         RecOpt.Clean();
+        InitRack();
         _rec = new Recorder(() => _engine);
         _rec.Gain = RecOpt.Gain / 100f;
         _rec.Changed += () => Dispatcher.BeginInvoke(new Action(RecUi));
@@ -198,7 +198,8 @@ public partial class MainWindow
             RecBarMeter.Push(Math.Max(l, r));
             RecWinMeters(l, r);
         }
-        if (++_recTicks % 4 != 0) return;
+        RackTick(++_recTicks);
+        if (_recTicks % 4 != 0) return;
         if (_rec.IsRecording || _recWin is { IsVisible: true }) RecUi();
         if (_recTicks % 16 == 0) _ = RecEverySecond();
     }
@@ -210,7 +211,7 @@ public partial class MainWindow
         try
         {
             var now = DateTime.Now;
-            KeepAwake(_rec.IsRecording && RecOpt.KeepAwake);
+            KeepAwake(_rec.IsRecording && RecOpt.KeepAwake || _rack.AnyRecording);
 
             if (_rec.IsRecording && RecStopTime() is { } stopAt && now >= stopAt && !_recStopping)
             {
@@ -409,10 +410,9 @@ public partial class MainWindow
 
     private string RecSourceWords()
     {
-        if (RecOpt.Source == RecordingOptions.PlayerSource) return "what this player plays";
         if (RecOpt.Source.Length == 0)
             return RecordingBackend.Current.DefaultInputDevice() is { } d ? $"{RecordingBackend.Current.DefaultInputName} ({d})" : RecordingBackend.Current.DefaultInputName;
-        return _recInputs.FirstOrDefault(i => i.Id == RecOpt.Source)?.Name ?? (RecOpt.SourceName.Length > 0 ? RecOpt.SourceName : "the input chosen before");
+        return RecordingChoices.SourceWords(RecOpt);
     }
 
     /// <summary>The inputs (found again by name when Windows gave the chosen one another id), the formats this PC can write, and the rest.</summary>
@@ -421,22 +421,12 @@ public partial class MainWindow
         _recFillingSettings = true;
         try
         {
-            _recInputs = RecordingBackend.Current.GetInputDevices().ToList();
-            if (RecOpt.Source.Length > 0 && RecOpt.Source != RecordingOptions.PlayerSource && _recInputs.All(i => i.Id != RecOpt.Source)
-                && RecOpt.SourceName.Length > 0 && _recInputs.FirstOrDefault(i => i.Name == RecOpt.SourceName) is { } same)
+            if (RecordingChoices.Resolve(RecOpt) is var now && now != RecOpt.Source)
             {
-                RecOpt.Source = same.Id;
+                RecOpt.Source = now;
                 _settings.Save();
             }
-
-            var sources = new List<(string Id, string Text)>
-            {
-                ("", RecordingBackend.Current.DefaultInputDevice() is { } d ? $"{RecordingBackend.Current.DefaultInputName} ({d})" : RecordingBackend.Current.DefaultInputName),
-            };
-            sources.AddRange(_recInputs.Select(i => (i.Id, i.Name)));
-            sources.Add((RecordingOptions.PlayerSource, "What this player plays (the music, as it goes to the sound card)"));
-            if (sources.All(s => s.Id != RecOpt.Source))
-                sources.Add((RecOpt.Source, $"{(RecOpt.SourceName.Length > 0 ? RecOpt.SourceName : "The input chosen before")} — not connected"));
+            var sources = RecordingChoices.Sources(RecOpt);
             RecSourceCombo.Items.Clear();
             foreach (var (id, text) in sources) RecSourceCombo.Items.Add(new ComboItem<string>(id, text));
             RecSourceCombo.DisplayMemberPath = nameof(ComboItem<string>.Text);
@@ -482,6 +472,9 @@ public partial class MainWindow
         RecSizeNote.Text = $"{RecOpt.FormatWords}: one hour is about {RecordingNames.Size(RecOpt.BytesPerHour())}.";
         RecSourceNote.Text = RecOpt.Source == RecordingOptions.PlayerSource
             ? "The music as it goes to the sound card — with the volume, fades and jingles as they are. Pre-listening on the other sound card is not in it."
+            : RecordingOptions.IsOutput(RecOpt.Source)
+            ? "All that this sound card plays, from every program: this player, a browser, a video call. The computer’s own sounds are in it too. Nothing is changed in what you hear."
+              + (RecordingBackend.Current.OutputPermission is { Length: > 0 } allow ? $" {allow}. Until then the recording is silent." : "")
             : "A microphone, a line input, a USB mixer — every sound input this computer has. The sound is recorded as it comes in; only the recording volume changes it. To record a speaker, plug the mixer’s recording output into the line input (or use a USB mixer). The player does not play the input back, so nothing can howl. If no input is listed, or the meters stay empty: Windows Settings › Privacy & security › Microphone must let desktop apps use the microphone.";
         RecFolderText.Text = Recorder.FolderOf(RecOpt);
         RecUi();
@@ -497,8 +490,9 @@ public partial class MainWindow
     {
         if (_recFillingSettings || RecSourceCombo.SelectedItem is not ComboItem<string> item) return;
         RecOpt.Source = item.Value;
-        RecOpt.SourceName = _recInputs.FirstOrDefault(i => i.Id == item.Value)?.Name ?? "";
+        RecOpt.SourceName = RecordingChoices.NameOf(item.Value);
         _settings.Save();
+        if (RecordingOptions.IsOutput(item.Value)) RecordingBackend.Current.AskForOutput();
         RecSetShow();
         if (_recWin is { IsVisible: true } && !_rec.IsRecording) RecOpenSource();       // (the Recorder's meters follow the new input)
     }
@@ -587,20 +581,25 @@ public partial class MainWindow
     /// <summary>True: close (nothing records, or the recording was stopped and saved). False: keep the player open.</summary>
     private bool RecAllowClose()
     {
-        if (!_rec.IsRecording) return true;
+        var running = new List<string>();
+        if (_rec.IsRecording) running.Add($"“{Path.GetFileName(_rec.File)}” — {RecordingNames.Clock(_rec.Seconds)} recorded so far.");
+        running.AddRange(_rack.Units.Where(u => u.IsRecording).Select(u => $"“{u.Name}” — {RecordingNames.Clock(u.Recorder.Seconds)} recorded so far{(u.EndsAt is { } end ? $", planned until {RecordingSchedules.Hm(end)}" : "")}."));
+        if (running.Count == 0) return true;
+        bool one = running.Count == 1;
         int answer = Ui.Choose(this,
-            $"A recording is running.\n\n“{Path.GetFileName(_rec.File)}” — {RecordingNames.Clock(_rec.Seconds)} recorded so far.\n\nClosing {Core.Models.AppSettings.AppName} stops the recording. What has been recorded is saved.",
-            new[] { "Stop the recording and close", "Keep recording" }, primary: 0, defaultIndex: 1);
+            $"{(one ? "A recording is running" : $"{running.Count} recordings are running")}.\n\n{string.Join("\n", running)}\n\nClosing {Core.Models.AppSettings.AppName} stops {(one ? "the recording" : "them")}. What has been recorded is saved."
+            + (_rack.Units.Any(u => u.EndsAt != null) ? " Opened again before the planned end, the player records the rest in a new file." : ""),
+            new[] { one ? "Stop the recording and close" : "Stop them and close", "Keep recording" }, primary: 0, defaultIndex: 1);
         if (answer != 0) return false;
         RecSchedOver();
         try
         {
-            var stop = _rec.StopAsync();
-            if (stop.Wait(TimeSpan.FromSeconds(90)) && stop.Result.Ok)      // (the window is closing: Saved's turn would not come)
-            {
-                RecRemember(stop.Result);
-                _log.LogSystem($"Recording saved as the player closed: {stop.Result.File} ({Ui2.Len(stop.Result.Seconds)})");
-            }
+            var stop = _rec.IsRecording ? _rec.StopAsync() : Task.FromResult(RecordingResult.Fail(""));
+            var rack = _rack.CloseAsync();
+            if (!Task.WhenAll(stop, rack).Wait(TimeSpan.FromSeconds(90))) return true;       // (the window is closing: Saved's turn would not come)
+            if (stop.Result.Ok) RecRemember(stop.Result);
+            foreach (var r in rack.Result.Append(stop.Result).Where(r => r.Ok))
+                _log.LogSystem($"Recording saved as the player closed: {r.File} ({Ui2.Len(r.Seconds)})");
         }
         catch { /* closing anyway */ }
         return true;
@@ -612,7 +611,9 @@ public partial class MainWindow
         KeepAwake(false);
         try { _recWin?.Close(); } catch { }
         try { _recSchedWin?.Close(); } catch { }
+        try { _rackWin?.Window.Close(); } catch { }
         try { _rec.Dispose(); } catch { }
+        try { _rack.Dispose(); } catch { }
     }
 }
 

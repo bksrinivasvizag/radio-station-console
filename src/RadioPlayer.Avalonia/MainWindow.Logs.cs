@@ -56,6 +56,7 @@ public partial class MainWindow
         if (item.StartedAt is not { } start) return;
         item.StartedAt = null;                                // (written once, even when the end is reported twice)
         var len = item.PlayLength;
+        if (reached.TotalSeconds > item.PlayFrom) reached -= TimeSpan.FromSeconds(item.PlayFrom);      // (how long it played, not where it was in the file)
         string ended = why ?? (len <= TimeSpan.Zero || reached >= len - TimeSpan.FromSeconds(Math.Max(3, _engine.CrossfadeSeconds + 2))
             ? "Played to the end"
             : $"Stopped at {FormatTime(reached)} of {FormatTime(len)}");

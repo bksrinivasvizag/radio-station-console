@@ -88,6 +88,8 @@ public sealed class AppSettings
     public bool StopAfterEach { get; set; }
     /// <summary>Clear the playlist when its last song has finished.</summary>
     public bool ClearAtEnd { get; set; }
+    /// <summary>A song starts at its first sound and ends after its last one: the silence some recordings have at either end is passed over.</summary>
+    public bool SkipSilence { get; set; }
     /// <summary>Seconds of silence between songs (0 = none: the songs crossfade as <see cref="CrossfadeSeconds"/> says).</summary>
     public double GapSeconds { get; set; }
     /// <summary>How long the Fade button fades out, in seconds. The small box beside the button can choose another time for the moment.</summary>
@@ -116,6 +118,8 @@ public sealed class AppSettings
     public Dictionary<string, ColumnState> ColumnStates { get; set; } = new();
     /// <summary>The Recorder: what is recorded from, the format, the file's name, the folder, the recording schedules (Settings › Recording).</summary>
     public RadioPlayer.Core.Recording.RecordingOptions Recording { get; set; } = new();
+    /// <summary>The recorders 1, 2 and 3 beside it (RecorderRack): each with its own times, sound, format and folder.</summary>
+    public List<RadioPlayer.Core.Recording.RecorderUnitSettings> Recorders { get; set; } = new();
 
     /// <summary>Show / hide profiles: each person's own choice of what is on screen, kept under their name (Settings › Show / hide).</summary>
     public List<ViewProfile> ViewProfiles { get; set; } = new();
@@ -130,7 +134,7 @@ public sealed class AppSettings
     /// Tabs shown in box 1 and box 2, in order. Ids: jingles, scheduler, timeline, log, library, youtube.
     /// A tab can be in one box only; a tab in neither list is hidden.
     /// </summary>
-    public List<string> Box1Tabs { get; set; } = new() { "jingles", "scheduler", "timeline", "log" };
+    public List<string> Box1Tabs { get; set; } = new() { "jingles", "scheduler", "ads", "timeline", "log" };
     public List<string> Box2Tabs { get; set; } = new() { "library", "favourites", "recent", "most", "youtube" };
     /// <summary>The tabs this settings file already knows: a newer tab that is not in it is shown once (in box 2); a known tab missing from both boxes stays hidden.</summary>
     public List<string> KnownTabs { get; set; } = new();
@@ -147,6 +151,8 @@ public sealed class AppSettings
     public List<double> TopStripSizes { get; set; } = new();
     /// <summary>Top strip height in pixels.</summary>
     public double TopStripHeight { get; set; } = 118;
+    /// <summary>The station logo at the top left, in percent of its normal size (0: automatic, it fills the strip). See LogoSize.</summary>
+    public double StationLogoSize { get; set; }
     /// <summary>Where the level meters are: "side" (standing tall beside the playlist) or "player" (in the player bar).</summary>
     public string MetersPlace { get; set; } = "side";
     /// <summary>Where the on-air volume is: "side" (an upright fader beside the playlist) or "player" (in the player bar).</summary>
@@ -185,6 +191,8 @@ public sealed class AppSettings
     public bool SchedulerOn { get; set; } = true;
     /// <summary>Warn when a schedule being saved overlaps another one on the same sound card.</summary>
     public bool SchedulerWarnOverlap { get; set; } = true;
+    /// <summary>The schedule calendar opens with the month (else the week): as it was last.</summary>
+    public bool ScheduleCalendarMonth { get; set; }
 
     // ------------------------------------------------------------ storage
 

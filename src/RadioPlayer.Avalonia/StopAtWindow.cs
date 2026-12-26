@@ -124,6 +124,7 @@ public sealed class StopAtWindow : Window
 
         Title = "Stop the music at a time";
         Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        CornerHelp.Attach(this, WindowHelp.StopAt);
         Width = 560;
         SizeToContent = SizeToContent.Height;
         MaxHeight = 760;
@@ -276,6 +277,7 @@ public sealed class StopAtWindow : Window
         // the form
         var editing = _editId != "" ? _sched.Items.FirstOrDefault(x => x.Id == _editId) : null;
         _formHead.Text = (editing != null ? $"Change {editing.Time}" : _sched.Items.Count > 0 ? "Add another time" : "Set a time").ToUpperInvariant();
+        _formHead.Margin = new Thickness(0, _sched.Items.Count > 0 ? 16 : 0, 0, _formHead.Margin.Bottom);             // (no list above it: no gap)
         _newInstead.IsVisible = editing != null;
         var hm = NormTime(_time.Text);
         int f = FadeValue();

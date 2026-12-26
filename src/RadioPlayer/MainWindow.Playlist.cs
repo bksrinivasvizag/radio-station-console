@@ -506,6 +506,7 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         menu.Items.Add(PlItem("Add a folder…", "folder", () => AddFolder_Click(this, new RoutedEventArgs())));
         menu.Items.Add(PlItem("Add a folder (plays some songs in turn)…", "folder", AddFolderEntry_Click));
+        menu.Items.Add(PlItem("Add from the database…", "database", () => AddFromDatabase_Click(this, new RoutedEventArgs())));
         menu.Items.Add(PlItem("Save the playlist…", "save", () => SavePlaylist_Click(this, new RoutedEventArgs()), enabled: items.Count > 0));
         menu.Items.Add(new Separator());
         menu.Items.Add(PlItem("Clear the playlist", "trash", () => Clear_Click(this, new RoutedEventArgs()), enabled: items.Count > 0, danger: true));

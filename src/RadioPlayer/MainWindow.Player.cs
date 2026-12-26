@@ -75,6 +75,7 @@ public partial class MainWindow
         if (_settings.LoopOne && _settings.RepeatPlaylist) { _settings.RepeatPlaylist = false; RepeatCheck.IsChecked = false; }
         StopEachCheck.IsChecked = _settings.StopAfterEach;
         ClearEndCheck.IsChecked = _settings.ClearAtEnd;
+        SkipSilenceCheck.IsChecked = _settings.SkipSilence;
         LoopOneToggle.IsChecked = _settings.LoopOne;
         ShuffleToggle.IsChecked = _settings.ShuffleMode;
         ToolTipService.SetShowOnDisabled(FavButton, true);
@@ -95,8 +96,9 @@ public partial class MainWindow
         _vis.AddGrid(PlaylistGrid, "playlist", "Columns — playlist");
         _vis.AddGrid(LibraryGrid, "library", "Columns — Library songs");
         _vis.AddGrid(ScheduleGrid, "scheduler", "Columns — Scheduler");
+        _vis.AddGrid(AdsGrid, "ads", "Columns — Ads");
         _vis.AddGrid(YtGrid, "youtube", "Columns — YouTube");
-        foreach (var o in AutoProgramWindow.ShowHideOptions) _vis.AddExtra("Auto program", o);
+        foreach (var o in AutoProgramView.ShowHideOptions) _vis.AddExtra("Auto program", o);
         var dialogKeys = LibraryDialogs.ShowHideOptions.ToDictionary(o => o, o => _vis.AddExtra("Library dialogs", o));
         LibraryDialogs.Hidden = o => dialogKeys.TryGetValue(o, out var k) && _vis.Visibility.IsHidden(k);
         _vis.Visibility.Changed += () => { _settings.Save(); ApplyShowHideRules(); };
@@ -265,6 +267,13 @@ public partial class MainWindow
     {
         _settings.ClearAtEnd = ClearEndCheck.IsChecked == true;
         SaveModes(_settings.ClearAtEnd ? "Clear at end: on — the playlist is cleared after its last song." : "Clear at end: off — the playlist stays.");
+    }
+
+    private void SkipSilence_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.SkipSilence = SkipSilenceCheck.IsChecked == true;
+        SaveModes(_settings.SkipSilence ? "Skip silence: on — songs start at their first sound and end after their last one." : "Skip silence: off — songs play from the start to the end of their file.");
+        _playlist.SkipSilenceChanged();
     }
 
     private void RemovePlayed_Click(object sender, RoutedEventArgs e)
@@ -815,6 +824,7 @@ public partial class MainWindow
     private void PlayerKeys(object sender, KeyEventArgs e)
     {
         if (e.Handled || Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox or ComboBoxItem) return;
+        if (_autoTab.IsKeyboardFocusWithin) return;         // (a letter typed in a list of the Auto program must not mute the air)
         var mods = Keyboard.Modifiers;
         // BK Audio Player's pre-listen keys: P play / pause, Shift+P stop (back to the start), N the next song
         if ((mods == ModifierKeys.None || mods == ModifierKeys.Shift) && CueKey(e.Key, mods == ModifierKeys.Shift)) { e.Handled = true; return; }

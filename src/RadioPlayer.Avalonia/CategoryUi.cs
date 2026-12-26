@@ -73,6 +73,13 @@ public static class CategoryUi
         return t;
     }
 
+    /// <summary>A drop-down that may hold hundreds of categories: a higher list (Avalonia makes only the rows that show).</summary>
+    public static ComboBox Long(ComboBox box)
+    {
+        box.MaxDropDownHeight = 460;
+        return box;
+    }
+
     /// <summary>A round colour dot; an empty colour draws a hollow ring.</summary>
     public static Control Dot(string? hex, double size = 9)
     {
@@ -134,6 +141,30 @@ public static class CategoryUi
         b.Click += click;
         return b;
     }
+
+    /// <summary>The ⋯ button of a narrow place: its menu does what the buttons do that have no room there.</summary>
+    public static Button MoreButton(Func<IEnumerable<Button>> buttons)
+    {
+        var more = new Button { Content = "⋯", Padding = new Thickness(11, 6, 11, 6), Margin = new Thickness(0, 0, 8, 4) };
+        ToolTip.SetTip(more, "More");
+        more.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft };
+            foreach (var b in buttons())
+            {
+                var item = new MenuItem { Header = b.Content, IsEnabled = b.IsEnabled };
+                if (ToolTip.GetTip(b) is { } tip) ToolTip.SetTip(item, tip);
+                item.Click += (_, _) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, b));
+                menu.Items.Add(item);
+            }
+            menu.Open(more);
+        };
+        return more;
+    }
+
+    /// <summary>Something wider than a narrow box: it scrolls sideways (the mouse wheel still scrolls the page it stands on).</summary>
+    public static ScrollViewer Sideways(Control wide)
+        => new() { Content = wide, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
 
     /// <summary>A toggle that turns bright yellow with a ring when on (the app's "on" look).</summary>
     public static ToggleButton OnToggle(string text, bool on, string? tip = null)
@@ -198,7 +229,8 @@ public static class CategoryUi
     };
 
     /// <summary>Asks for a new value's name; checks that the list has no value of that name yet. Null = cancelled.</summary>
-    public static string? AskName(Window owner, LibraryService lib, string title, string prompt, TrackKind kind, int list, string start = "", int exceptId = 0)
+    public static string? AskName(Window owner, LibraryService lib, string title, string prompt, TrackKind kind, int list, string start = "", int exceptId = 0,
+        int parentId = 0)
     {
         string text = start;
         while (true)
@@ -207,8 +239,8 @@ public static class CategoryUi
             if (name == null) return null;
             name = name.Trim();
             if (name.Length == 0) return null;
-            if (!lib.CategoryNameTaken(name, kind, list, exceptId)) return name;
-            Ui.Warn(owner, $"“{name}” is already in this list.");
+            if (!lib.CategoryNameTaken(name, kind, list, exceptId, parentId)) return name;
+            Ui.Warn(owner, $"“{name}” is already there.");
             text = name;
         }
     }

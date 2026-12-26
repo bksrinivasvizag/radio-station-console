@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -186,6 +187,7 @@ public sealed class SongTimingWindow : Window
         root.Children.Add(bar);
 
         Content = root;
+        CornerHelp.Attach(this, WindowHelp.SongTiming);
         Width = 520;
         SizeToContent = SizeToContent.Height;
         Owner = owner;

@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -193,7 +194,8 @@ public sealed class SongTimingWindow : Window
         root.Children.Add(bar);
 
         Content = root;
-        Width = 520;
+        CornerHelp.Attach(this, WindowHelp.SongTiming);
+        Width = 560;                // (WPF: 520 — the number boxes are wider here)
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;

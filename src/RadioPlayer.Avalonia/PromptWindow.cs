@@ -1,3 +1,5 @@
+using RadioPlayer.Controls;
+using RadioPlayer.Core.Models;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -36,6 +38,7 @@ public static class PromptWindow
         };
         Ui.WindowLook(win);
         DarkTitleBar.Apply(win);
+        CornerHelp.Attach(win, WindowHelp.Prompt);
         ok.Click += (_, _) => win.Close(true);
         cancel.Click += (_, _) => win.Close(false);      // (Esc clicks Cancel)
         win.Opened += (_, _) => Dispatcher.UIThread.Post(() => { box.Focus(); box.SelectAll(); });

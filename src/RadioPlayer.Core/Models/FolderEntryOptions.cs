@@ -112,7 +112,8 @@ public static class FolderLine
         try
         {
             using var doc = JsonDocument.Parse(line[Prefix.Length..]);
-            if (!doc.RootElement.TryGetProperty("p", out var p) || p.GetString() is not { } folder || !Path.IsPathRooted(folder)) return null;
+            if (!doc.RootElement.TryGetProperty("p", out var p) || p.GetString() is not { } folder) return null;
+            if (Services.CategorySource.Is(folder) ? Services.CategorySource.Parse(folder) == null : !Path.IsPathRooted(folder)) return null;
             FolderEntryOptions? o = null;
             if (doc.RootElement.TryGetProperty("o", out var oe) && oe.ValueKind == JsonValueKind.Object)
                 o = oe.Deserialize<FolderEntryOptions>(Json)?.Clean();

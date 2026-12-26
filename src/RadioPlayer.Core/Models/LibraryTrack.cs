@@ -43,11 +43,22 @@ public sealed class Category
     public string Color { get; set; } = "";
     /// <summary>Which list the value belongs to: 1–4 for songs, always 1 for the other kinds.</summary>
     public int List { get; set; } = 1;
-    /// <summary>Position in its list.</summary>
+    /// <summary>The category this one is a subcategory of; 0 = a main category.</summary>
+    public int ParentId { get; set; }
+    /// <summary>Position among the categories beside it.</summary>
     public int Order { get; set; }
     /// <summary>The value the import wizard offers first for new tracks.</summary>
     public bool IsDefault { get; set; }
     public override string ToString() => Name;
+}
+
+/// <summary>
+/// A folder that fills a category: files that appear in it later get the category too. <paramref name="Levels"/> = how many levels of
+/// the folders under it become subcategories (0 = none: all its files go into the category itself).
+/// </summary>
+public sealed record CategoryFolder(string Folder, int CategoryId, int Levels)
+{
+    public const int AllLevels = 99;
 }
 
 /// <summary>One of the four song lists: its name and how many values one track may have from it.</summary>
@@ -116,6 +127,14 @@ public sealed class LibraryTrack : TrackInfo
     /// <summary>Colour of the row's dot ("Colour rows by"), set by the Library tab. "" = none.</summary>
     public string RowColor { get; set; } = "";
 
+    /// <summary>The same track counted as another kind (a clock line for jingles that takes its files from a folder).</summary>
+    public LibraryTrack As(TrackKind kind)
+    {
+        var t = (LibraryTrack)MemberwiseClone();
+        t.Kind = kind;
+        return t;
+    }
+
     public static string SerializeBlocks(IEnumerable<TimeBlock> blocks)
         => JsonSerializer.Serialize(blocks.ToList());
 
@@ -148,9 +167,9 @@ public sealed class LibraryQuery
 {
     public string? Text { get; set; }
     public TrackKind? Kind { get; set; }
-    /// <summary>null = any category; 0 = only tracks without any category; else tracks that have this category.</summary>
+    /// <summary>null = any category; 0 = only tracks without any category; else tracks that have this category or one of its subcategories.</summary>
     public int? CategoryId { get; set; }
-    /// <summary>List number → the category the track must have from it (0 = tracks with nothing from that list).</summary>
+    /// <summary>List number → the category (or a subcategory of it) the track must have from it (0 = tracks with nothing from that list).</summary>
     public Dictionary<int, int>? Lists { get; set; }
     public bool OnlyBookmarked { get; set; }
     public bool IncludeDisabled { get; set; } = true;
@@ -227,12 +246,36 @@ public sealed class ListMatch
     };
 }
 
-/// <summary>"A song matching the lists below": one condition per list, all of which must hold.</summary>
+/// <summary>
+/// "A song from the database or a folder": one condition per category list and one for the folder the file is in, all of which must hold.
+/// </summary>
 public sealed class CategoryMatch
 {
     public List<ListMatch> Lists { get; set; } = new();
+    /// <summary>What the line asks of the file's folder.</summary>
+    public MatchMode FolderMode { get; set; }
+    /// <summary>Folders, each with everything under it.</summary>
+    public List<string> Folders { get; set; } = new();
 
-    public bool Matches(IReadOnlyCollection<int> cats) => Lists.All(l => l.Matches(cats));
+    /// <summary>The line takes its files from chosen folders.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool FromFolders => FolderMode == MatchMode.OneOf && Folders.Count > 0;
+
+    /// <param name="cats">The track's categories with every category above them (<see cref="Services.CategoryTree.WithAbove"/>).</param>
+    /// <param name="path">The track's file.</param>
+    public bool Matches(IReadOnlyCollection<int> cats, string path) => Lists.All(l => l.Matches(cats)) && FolderMode switch
+    {
+        MatchMode.OneOf when Folders.Count > 0 => Folders.Any(f => IsIn(f, path)),
+        MatchMode.Not when Folders.Count > 0 => !Folders.Any(f => IsIn(f, path)),
+        _ => true
+    };
+
+    /// <summary>True when the file is in the folder or in a folder under it.</summary>
+    public static bool IsIn(string folder, string path)
+    {
+        folder = folder.TrimEnd('\\', '/');
+        return path.Length > folder.Length && path[folder.Length] is '\\' or '/' && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+    }
 
     public ListMatch For(int list)
     {
@@ -241,11 +284,13 @@ public sealed class CategoryMatch
         return m;
     }
 
-    public bool IsAny => Lists.All(l => l.Mode == MatchMode.Any || l.Ids.Count == 0);
+    public bool IsAny => Lists.All(l => l.Mode == MatchMode.Any || l.Ids.Count == 0) && (FolderMode == MatchMode.Any || Folders.Count == 0);
 
     public CategoryMatch Copy() => new()
     {
-        Lists = Lists.Select(l => new ListMatch { List = l.List, Mode = l.Mode, Ids = l.Ids.ToList() }).ToList()
+        Lists = Lists.Select(l => new ListMatch { List = l.List, Mode = l.Mode, Ids = l.Ids.ToList() }).ToList(),
+        FolderMode = FolderMode,
+        Folders = Folders.ToList()
     };
 
     /// <summary>A match that asks for one category (as the old "track from a category" lines did).</summary>

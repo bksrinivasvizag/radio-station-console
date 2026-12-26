@@ -104,6 +104,14 @@ internal static class K
     public const uint kAudioDevicePropertyIsHidden = 0x6869646E;              // 'hidn' UInt32
     public const uint kAudioDevicePropertyNominalSampleRate = 0x6E737274;     // 'nsrt' Float64
 
+    public const uint kAudioHardwarePropertyTranslatePIDToProcessObject = 0x69643270;   // 'id2p' AudioObjectID, qualifier pid_t
+    public const uint kAudioDevicePropertyTransportType = 0x7472616E;         // 'tran' UInt32
+    public const uint kAudioDeviceTransportTypeAggregate = 0x67727570;        // 'grup'
+    public const uint kAudioAggregateDevicePropertyMainSubDevice = 0x616D7374; // 'amst' CFStringRef (a UID), caller releases
+    public const uint kAudioDevicePropertyIOProcStreamUsage = 0x73757365;     // 'suse' AudioHardwareIOProcStreamUsage
+    public const uint kAudioTapPropertyUID = 0x74756964;                      // 'tuid' CFStringRef, caller releases
+    public const uint kAudioTapPropertyFormat = 0x74666D74;                   // 'tfmt' AudioStreamBasicDescription
+
     // ---- CoreAudio/AudioHardwareBase.h errors (OSStatus)
     public const int kAudioHardwareNotRunningError = 0x73746F70;              // 'stop'
     public const int kAudioHardwareIllegalOperationError = 0x6E6F7065;        // 'nope'
@@ -201,6 +209,49 @@ internal static unsafe class Native
 
     [DllImport(CoreAudio)]
     public static extern int AudioObjectRemovePropertyListener(uint objectId, AudioObjectPropertyAddress* address, IntPtr listener, IntPtr clientData);
+
+    [DllImport(CoreAudio)]
+    public static extern int AudioObjectSetPropertyData(uint objectId, AudioObjectPropertyAddress* address, uint qualifierDataSize, void* qualifierData, uint dataSize, void* data);
+
+    // ---- a tap on what the cards play (AudioHardwareTapping.h, macOS 14.2) and the private device it is read through (AudioHardware.h)
+
+    /// <summary>OSStatus AudioHardwareCreateProcessTap(CATapDescription* inDescription, AudioObjectID* outTapID)</summary>
+    [DllImport(CoreAudio)] public static extern int AudioHardwareCreateProcessTap(IntPtr description, uint* tap);
+    [DllImport(CoreAudio)] public static extern int AudioHardwareDestroyProcessTap(uint tap);
+
+    /// <summary>OSStatus AudioHardwareCreateAggregateDevice(CFDictionaryRef inDescription, AudioObjectID* outDeviceID)</summary>
+    [DllImport(CoreAudio)] public static extern int AudioHardwareCreateAggregateDevice(IntPtr description, uint* device);
+    [DllImport(CoreAudio)] public static extern int AudioHardwareDestroyAggregateDevice(uint device);
+
+    /// <summary>
+    /// OSStatus AudioDeviceCreateIOProcID(AudioObjectID, AudioDeviceIOProc, void* clientData, AudioDeviceIOProcID* out); the proc is
+    /// OSStatus (*)(AudioObjectID, const AudioTimeStamp* now, const AudioBufferList* input, const AudioTimeStamp* inputTime,
+    /// AudioBufferList* output, const AudioTimeStamp* outputTime, void* clientData).
+    /// </summary>
+    [DllImport(CoreAudio)] public static extern int AudioDeviceCreateIOProcID(uint device, IntPtr proc, IntPtr clientData, IntPtr* procId);
+    [DllImport(CoreAudio)] public static extern int AudioDeviceDestroyIOProcID(uint device, IntPtr procId);
+    [DllImport(CoreAudio)] public static extern int AudioDeviceStart(uint device, IntPtr procId);
+    [DllImport(CoreAudio)] public static extern int AudioDeviceStop(uint device, IntPtr procId);
+
+    /// <summary>CFDataRef CFDataCreate(CFAllocatorRef, const UInt8* bytes, CFIndex length)</summary>
+    [DllImport(CoreFoundation)] public static extern IntPtr CFDataCreate(IntPtr alloc, byte* bytes, nint length);
+
+    /// <summary>CFPropertyListRef CFPropertyListCreateWithData(CFAllocatorRef, CFDataRef, CFOptionFlags options, CFPropertyListFormat* (NULL), CFErrorRef* (NULL))</summary>
+    [DllImport(CoreFoundation)] public static extern IntPtr CFPropertyListCreateWithData(IntPtr alloc, IntPtr data, nuint options, IntPtr format, IntPtr error);
+
+    // ---- the Objective-C runtime (CATapDescription is a class): objc_msgSend with the arguments each message has
+
+    private const string ObjC = "/usr/lib/libobjc.A.dylib";
+    [DllImport(ObjC)] public static extern IntPtr objc_getClass([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    [DllImport(ObjC)] public static extern IntPtr sel_registerName([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    [DllImport(ObjC)] public static extern IntPtr objc_autoreleasePoolPush();
+    [DllImport(ObjC)] public static extern void objc_autoreleasePoolPop(IntPtr pool);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] public static extern IntPtr Send(IntPtr obj, IntPtr sel);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] public static extern IntPtr Send(IntPtr obj, IntPtr sel, IntPtr a);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] public static extern IntPtr Send(IntPtr obj, IntPtr sel, uint a);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] public static extern IntPtr Send(IntPtr obj, IntPtr sel, IntPtr a, IntPtr b, nint c);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] public static extern byte SendBool(IntPtr obj, IntPtr sel, IntPtr a);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] public static extern void SendSet(IntPtr obj, IntPtr sel, byte on);
 
     // ------------------------------------------------------------------ AudioToolbox: AudioQueue.h
 

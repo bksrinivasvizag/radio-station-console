@@ -9,12 +9,12 @@ namespace RadioPlayer.MacAudio;
 /// <summary>
 /// The Recorder's macOS part: every sound input CoreAudio has (built-in microphone, line inputs, USB mixers, and virtual devices such
 /// as BlackHole or Loopback, which appear as ordinary inputs), captured with an AudioToolbox input AudioQueue as 32-bit float at the
-/// card's own rate. Files: WAV is written by Core; FLAC by AudioToolbox's ExtAudioFile (macOS has a FLAC encoder); MP3 can't be
-/// written — macOS has an MP3 decoder but no MP3 encoder. The Mac front end registers it at start-up:
+/// card's own rate. Files: WAV is written by Core; FLAC by AudioToolbox's ExtAudioFile (macOS has a FLAC encoder); MP3 by
+/// Core's own encoder — macOS has an MP3 decoder but no MP3 encoder. The Mac front end registers it at start-up:
 /// <c>RecordingBackend.Current = new MacRecordingBackend();</c>.
 ///
-/// There is no "loopback" of an output card on macOS; "What this player plays" (Core's <see cref="PlayerTapCapture"/>) records the
-/// player's own mix without one.
+/// What a sound card plays, from every program, is recorded with a process tap (<see cref="MacOutputTap"/>, macOS 14.2 and later);
+/// "What the player plays" (Core's <see cref="PlayerTapCapture"/>) is the player's own mix and needs neither.
 /// </summary>
 public sealed class MacRecordingBackend : IRecordingBackend
 {
@@ -39,6 +39,45 @@ public sealed class MacRecordingBackend : IRecordingBackend
         try { return CoreAudioDevices.List(output: false); }
         catch { return Array.Empty<AudioDevice>(); }      // no audio server: no inputs
     }
+
+    // ---- what a sound card plays
+
+    private static bool CanTap => OperatingSystem.IsMacOSVersionAtLeast(14, 2);
+
+    public string DefaultOutputName => CanTap ? "Everything this Mac plays" : "";
+
+    public IReadOnlyList<AudioDevice> GetOutputDevices()
+    {
+        if (!CanTap || !OperatingSystem.IsMacOS()) return Array.Empty<AudioDevice>();
+        try { return CoreAudioDevices.List(output: true); }
+        catch { return Array.Empty<AudioDevice>(); }
+    }
+
+    public IAudioCapture OpenOutput(string? deviceId)
+        => OperatingSystem.IsMacOSVersionAtLeast(14, 2)
+            ? new MacOutputTap(string.IsNullOrEmpty(deviceId) ? null : deviceId)
+            : throw new AudioDeviceUnavailableException("Recording what a sound card plays needs macOS 14.2 or later");
+
+    public string OutputPermission => "macOS must allow it: System Settings › Privacy & Security › Screen & System Audio Recording";
+
+    /// <summary>macOS asks when a tap starts. A second of it, thrown away, brings the question up.</summary>
+    public void AskForOutput()
+    {
+        if (!OperatingSystem.IsMacOSVersionAtLeast(14, 2) || Interlocked.Exchange(ref _asking, 1) != 0) return;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                using var tap = OpenOutput(null);
+                tap.Start();
+                Thread.Sleep(1000);
+            }
+            catch { /* the recording itself says what is wrong */ }
+            finally { Volatile.Write(ref _asking, 0); }
+        });
+    }
+
+    private int _asking;
 
     public IAudioCapture OpenInput(string? deviceId)
     {
@@ -75,8 +114,8 @@ public sealed class MacRecordingBackend : IRecordingBackend
 
     public bool CanEncode(string format)
     {
-        if (format == "wav") return true;
-        if (format != "flac" || !OperatingSystem.IsMacOS()) return false;     // (mp3: macOS has no MP3 encoder)
+        if (format is "wav" or "mp3") return true;                            // (both are written by Core)
+        if (format != "flac" || !OperatingSystem.IsMacOS()) return false;
         if (_can.TryGetValue(format, out bool ok)) return ok;
         ok = ExtAudioFileEncoder.CanWriteFlac();
         _can[format] = ok;
@@ -86,8 +125,7 @@ public sealed class MacRecordingBackend : IRecordingBackend
     public IRecordingEncoder CreateEncoder(string format, string path, int sampleRate, int channels, int kbps)
     {
         if (format == "wav") return new WavRecordingWriter(path, sampleRate, channels);
-        if (format == "mp3")
-            throw new NotSupportedException("macOS can't write MP3 files — choose FLAC or WAV in Settings › Recording");
+        if (format == "mp3") return new Mp3RecordingWriter(path, sampleRate, channels, kbps);
         if (format != "flac") throw new NotSupportedException($"Unknown format “{format}”");
         if (!OperatingSystem.IsMacOS())
             throw new NotSupportedException("FLAC files can't be written on this computer — choose WAV in Settings › Recording.");

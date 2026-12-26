@@ -28,6 +28,18 @@ public static class LibraryFolderTree
 
     private static string SortKey(string? name) => Regex.Replace(name ?? "", "[0-9]+", m => m.Value.PadLeft(20, '0'));
 
+    /// <summary>A folder's own name (the whole path for a drive or a share).</summary>
+    public static string NameOf(string folder) => Path.GetFileName(folder.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : folder;
+
+    /// <summary>A folder as a clock line names it: "Telugu › Old" under its library folder, or its own name when it is a library folder or in none.</summary>
+    public static string ShortName(string folder, IEnumerable<string> roots)
+    {
+        folder = folder.TrimEnd('\\', '/');
+        var root = roots.Select(r => r.TrimEnd('\\', '/')).Where(r => Models.CategoryMatch.IsIn(r, folder)).OrderByDescending(r => r.Length).FirstOrDefault();
+        return root == null ? NameOf(folder)
+            : string.Join(CategoryTree.Separator, folder[(root.Length + 1)..].Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries));
+    }
+
     /// <summary>One tree for each library folder. A song inside two of them (one within the other) counts in both.</summary>
     public static Dictionary<string, LibraryFolder> Build(IEnumerable<string> roots, IEnumerable<string> songs)
     {

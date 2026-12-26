@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -5,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using RadioPlayer.Core.Models;
+using RadioPlayer.Core.Services;
 
 namespace RadioPlayer;
 
@@ -62,6 +64,16 @@ public partial class MainWindow
         asFolder.ToolTip = $"One row for {(folders.Length == 1 ? "the folder" : "each folder")}: when its turn comes, {o.Words()} play, {ThenWords(o)}.\n"
                            + "Right-click the row for its own options. The defaults are in Settings › Folders.";
         menu.Items.Add(asFolder);
+        // the same with a number of songs of its own, so that a playlist like "2 from here, 1 from there" is made in one go
+        var some = PlItem(folders.Length == 1 ? "Add as a folder that plays…" : "Add as folders that each play…", "folder", () => { });
+        foreach (int k in FolderNumbers)
+        {
+            var own = o.Copy();
+            own.How = "count";
+            own.N = k;
+            some.Items.Add(PlItem($"{k} song{(k == 1 ? "" : "s")}", "", () => _ = AddFolderRows(libraryFolder != null ? folders : paths, to, source, own)));
+        }
+        menu.Items.Add(some);
         string all = libraryFolder != null ? $"Add all {paths.Length} song{(paths.Length == 1 ? "" : "s")}"
                    : files > 0 ? $"Add all the songs (and the {files} file{(files == 1 ? "" : "s")})" : "Add all the songs";
         var allItem = PlItem(all, "list", () => _ = AddPaths(paths, to, source));
@@ -71,20 +83,37 @@ public partial class MainWindow
         return true;
     }
 
-    /// <summary>A folder row for each folder among <paramref name="paths"/>; the files among them go in as songs, in the same order.</summary>
-    private async Task AddFolderRows(IEnumerable<string> paths, int index, string source)
+    /// <summary>The numbers of songs that the menus offer (any other: Folder options…).</summary>
+    private static readonly int[] FolderNumbers = { 1, 2, 3, 4, 5, 6, 8, 10 };
+
+    /// <summary>A choice in a folder row's menu (ticked: as it is now): it gives the row options of its own.</summary>
+    private MenuItem FolderChoice(PlaylistItem t, string text, bool now, Action<FolderEntryOptions> set)
     {
-        var list = paths.Select(p => Directory.Exists(p) ? FolderLine.Make(p, null) : p).ToList();
+        return PlItem(text, now ? "check" : "", () =>
+        {
+            if (!_playlist.Items.Contains(t)) { SetStatus($"The {t.FolderCalled} is no longer in the playlist."); return; }
+            var own = _playlist.OptionsOf(t).Copy();
+            set(own);
+            t.FolderOptions = own.Clean();
+            _playlist.FolderChanged(t);
+            SetStatus($"The {t.FolderCalled} plays {t.FolderOptions.Words()}, {ThenWords(t.FolderOptions)}.");
+        });
+    }
+
+    /// <summary>A folder row for each folder among <paramref name="paths"/>; the files among them go in as songs, in the same order.</summary>
+    private async Task AddFolderRows(IEnumerable<string> paths, int index, string source, FolderEntryOptions? own = null)
+    {
+        var list = paths.Select(p => Directory.Exists(p) ? FolderLine.Make(p, own) : p).ToList();
         var folders = paths.Where(Directory.Exists).ToList();
         try
         {
             int before = _playlist.Items.Count;
             await _playlist.AddAsync(list, index, source);
             int songs = _playlist.Items.Count - before - folders.Count;
-            var o = FolderDefaults;
+            var o = own ?? FolderDefaults;
             string what = folders.Count == 1 ? $"the folder “{FolderName(folders[0])}”" : $"{folders.Count} folders";
             SetStatus($"Added {what}{(songs > 0 ? $" and {songs} song{(songs == 1 ? "" : "s")}" : "")} — when its turn comes, {o.Words()} play, {ThenWords(o)}. "
-                      + "Right-click it for its own options.");
+                      + "Right-click it to change how many songs it plays, and their order.");
         }
         catch (Exception ex) { SetStatus("Could not add the folder: " + ex.Message, true); }
     }
@@ -96,6 +125,30 @@ public partial class MainWindow
         if (dlg.ShowDialog(this) == true) _ = AddFolderRows(dlg.FolderNames, -1, "Add a folder (plays some songs in turn)");
     }
 
+    /// <summary>The playlist's database button: categories as rows that play some of their songs in turn (or all their songs, one by one).</summary>
+    private async void AddFromDatabase_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var plan = LibraryChooser.FromDatabase(this, _library, "Add from the database to the playlist", FolderDefaults, () => { AutoProgram_Click(this, new RoutedEventArgs()); _autoWindow?.OpenDatabase(); });
+            if (plan == null) return;
+            var lines = plan.AllSongs ? plan.Sources.SelectMany(s => _library.SongsOfCategory(s) ?? Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                                      : plan.Sources.Select(s => FolderLine.Make(s, plan.Options)).ToList();
+            await _playlist.AddAsync(lines, -1, "Database");
+            string names = plan.Sources.Count == 1 ? $"“{CategorySource.NameOf(plan.Sources[0])}”" : $"{plan.Sources.Count} categories";
+            SetStatus(plan.AllSongs ? $"Added {lines.Count:N0} song{(lines.Count == 1 ? "" : "s")} of {names}."
+                                    : $"Added {names} — when {(plan.Sources.Count == 1 ? "its" : "their")} turn comes, {plan.Options.Words()} play, {ThenWords(plan.Options)}. Right-click a row to change it.");
+        }
+        catch (Exception ex) { SetStatus("Could not add from the database: " + ex.Message, true); }
+    }
+
+    private void ShowInDatabase(string source)
+    {
+        if (CategorySource.Find(source, _library.GetCategoryTree()) is not { } c) { SetStatus($"The category “{CategorySource.NameOf(source)}” is not in the database.", true); return; }
+        AutoProgram_Click(this, new RoutedEventArgs());
+        _autoWindow?.OpenDatabase(c.Kind, c.List, c.Id);
+    }
+
     // =================================================================== a folder row's menu
 
     private void FillFolderMenu(ContextMenu menu, PlaylistItem t)
@@ -104,17 +157,29 @@ public partial class MainWindow
         var one = new List<PlaylistItem> { t };
         var o = _playlist.OptionsOf(t);
         string path = t.FolderPath!;
-        bool Still() { if (_playlist.Items.Contains(t)) return true; SetStatus($"The folder “{t.Title}” is no longer in the playlist."); return false; }
+        bool Still() { if (_playlist.Items.Contains(t)) return true; SetStatus($"The {t.FolderCalled} is no longer in the playlist."); return false; }
 
         var play = PlItem("Play now", "playSmall", () => { if (Still()) _playlist.PlayItem(t); });
-        play.ToolTip = $"Plays {o.Words()} of the folder now.";
+        play.ToolTip = $"Plays {o.Words()} of the {CategorySource.Word(path)} now.";
         menu.Items.Add(play);
-        menu.Items.Add(PlItem("Play next", "playNext", () => { if (Still() && _playlist.PlayNext(one) > 0) { SelectPlaylistItems(one); SetStatus($"The folder “{t.Title}” plays next."); } }));
+        menu.Items.Add(PlItem("Play next", "playNext", () => { if (Still() && _playlist.PlayNext(one) > 0) { SelectPlaylistItems(one); SetStatus($"The {t.FolderCalled} plays next."); } }));
         menu.Items.Add(PlItem("Move to top", "top", () => { if (Still()) MoveTo(one, 0); }, enabled: i > 0));
         menu.Items.Add(PlItem("Move to bottom", "bottom", () => { if (Still()) MoveTo(one, _playlist.Items.Count); }, enabled: i < n - 1));
         menu.Items.Add(new Separator());
         AddAtItems(menu, one);
         menu.Items.Add(new Separator());
+        // how many songs, and their order: chosen here at once (everything else is in the options)
+        var many = PlItem($"Songs each time: {(o.How == "all" ? "all" : o.How == "time" ? $"as many as fit in {o.Min} min" : o.N.ToString())}", "list", () => { });
+        foreach (int k in FolderNumbers)
+            many.Items.Add(FolderChoice(t, $"{k} song{(k == 1 ? "" : "s")}", o.How == "count" && o.N == k, x => { x.How = "count"; x.N = k; }));
+        many.Items.Add(FolderChoice(t, "All its songs", o.How == "all", x => x.How = "all"));
+        many.Items.Add(new Separator());
+        many.Items.Add(PlItem("Another number, or minutes…", "gear", () => { if (Still()) OpenFolderOptions(t); }));
+        menu.Items.Add(many);
+        var order = PlItem($"Order: {(o.Order == "name" ? "by name" : "at random")}", "shuffle", () => { });
+        order.Items.Add(FolderChoice(t, "At random", o.Order != "name", x => x.Order = "random"));
+        order.Items.Add(FolderChoice(t, "By name (1, 2, 3…)", o.Order == "name", x => x.Order = "name"));
+        menu.Items.Add(order);
         menu.Items.Add(PlItem("Folder options…", "gear", () => { if (Still()) OpenFolderOptions(t); }));
         if (t.FolderOptions != null)
             menu.Items.Add(PlItem("Use the defaults again", "undo", () =>
@@ -122,18 +187,19 @@ public partial class MainWindow
                 if (!Still()) return;
                 t.FolderOptions = null;
                 _playlist.FolderChanged(t);
-                SetStatus($"The folder “{t.Title}” plays as the defaults say: {FolderDefaults.Words()}.");
+                SetStatus($"The {t.FolderCalled} plays as the defaults say: {FolderDefaults.Words()}.");
             }, reset: true));
         menu.Items.Add(PlItem("Start its round again…", "undo", () => _ = FolderNewRound(t), enabled: o.Rep == "round"));
         menu.Items.Add(PlItem("Defaults for all folders (Settings)…", "gear", () => OpenSettings("folders")));
-        menu.Items.Add(PlItem("Open the folder", "reveal", () => OpenFolder(path), enabled: Directory.Exists(path)));
+        menu.Items.Add(t.IsCategory ? PlItem("Show it in the database", "database", () => ShowInDatabase(path))
+                                    : PlItem("Open the folder", "reveal", () => OpenFolder(path), enabled: Directory.Exists(path)));
         menu.Items.Add(new Separator());
         menu.Items.Add(PlItem("Remove from the playlist", "x", () => { if (Still()) RemoveFromPlaylist(one); }, danger: true));
     }
 
     private async Task FolderNewRound(PlaylistItem t, Window? owner = null)
     {
-        if (!Ui.Confirm(owner ?? this, $"Start the round of “{t.Title}” again?\n\nEvery song of the folder can play again — also the ones that played in this round."))
+        if (!Ui.Confirm(owner ?? this, $"Start the round of “{t.Title}” again?\n\nEvery song of the {CategorySource.Word(t.FolderPath)} can play again — also the ones that played in this round."))
             return;
         try
         {
@@ -208,13 +274,15 @@ public partial class MainWindow
         var own = (folder.FolderOptions ?? FolderDefaults).Clean();
         var root = new StackPanel { Margin = new Thickness(20, 14, 20, 16) };
 
-        var where = Ui.Text(folder.FolderPath!, size: 12);
+        string word = CategorySource.Word(folder.FolderPath);
+        var where = CornerHelp.Room(Ui.Text(folder.IsCategory ? $"Database: {folder.Title}" : folder.FolderPath!, size: 12));
         where.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         root.Children.Add(where);
         var useDef = new CheckBox { Content = "Use the defaults (Settings › Folders)", IsChecked = folder.FolderOptions == null, Margin = new Thickness(0, 10, 0, 0) };
         root.Children.Add(useDef);
 
         var fields = new FolderFields { Margin = new Thickness(0, 10, 0, 0) };
+        if (folder.IsCategory) fields.HideSubfolders();                  // (a category always counts with its subcategories)
         root.Children.Add(fields.Panel);
         root.Children.Add(fields.NoteBox);
         fields.Fill(folder.FolderOptions == null ? FolderDefaults : own);
@@ -243,14 +311,14 @@ public partial class MainWindow
             var o = _playlist.OptionsOf(folder);
             string p = folder.FolderPath!;
             roundBtn.IsEnabled = o.Rep == "round";
-            roundText.Text = "Reading the folder…";
+            roundText.Text = $"Reading the {word}…";
             Task.Run(() => fq.Info(p, o)).ContinueWith(t => Dispatcher.BeginInvoke(() =>
             {
-                if (t.IsFaulted) { roundText.Text = "The folder can’t be read now."; return; }
+                if (t.IsFaulted) { roundText.Text = $"The {word} can’t be read now."; return; }
                 var r = t.Result;
-                roundText.Text = !r.Ok ? $"The folder {r.Error}."
-                    : r.Total == 0 ? "No songs in the folder."
-                    : o.Rep != "round" ? $"{r.Total} songs in the folder."
+                roundText.Text = !r.Ok ? $"The {word} {r.Error}."
+                    : r.Total == 0 ? $"No songs in the {word}."
+                    : o.Rep != "round" ? $"{r.Total} songs in the {word}."
                     : $"Round {r.Round}: {r.Played} of {r.Total} songs played{(r.Done ? " — every song has played" : "")}.";
             }), TaskScheduler.Default);
         }
@@ -271,6 +339,7 @@ public partial class MainWindow
 
         var scroll = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var win = Ui.Dialog(this, $"Folder options — “{folder.Title}”", 660, 560, scroll);
+        CornerHelp.Attach(win, WindowHelp.FolderOptions);
         win.SizeToContent = SizeToContent.Height;
         win.MaxHeight = SystemParameters.WorkArea.Height - 40;
         cancel.IsCancel = true;
@@ -289,7 +358,7 @@ public partial class MainWindow
                 folder.FolderOptions = useDef.IsChecked == true ? null : fields.Read(own);
                 _playlist.FolderChanged(folder);
                 var used = _playlist.OptionsOf(folder);
-                SetStatus($"The folder “{folder.Title}” plays {used.Words()}, {ThenWords(used)}{(folder.FolderOptions == null ? " (the defaults)" : "")}.");
+                SetStatus($"The {folder.FolderCalled} plays {used.Words()}, {ThenWords(used)}{(folder.FolderOptions == null ? " (the defaults)" : "")}.");
             }
             win.Close();
         };
@@ -350,6 +419,8 @@ public partial class MainWindow
             foreach (var b in new[] { _n, _min, _cutMin }) b.TextChanged += (_, _) => Update(true);
             _sub.Click += (_, _) => Update(true);
         }
+
+        public void HideSubfolders() => _sub.Visibility = Visibility.Collapsed;
 
         public void Fill(FolderEntryOptions o)
         {

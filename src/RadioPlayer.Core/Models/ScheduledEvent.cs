@@ -26,8 +26,11 @@ public enum DayFlags
 /// <summary>Which days a schedule plays on (BK Audio Player's "Play on"; "Today only" is saved as a date).</summary>
 public enum ScheduleRepeat { Daily, Date, Days }
 
-/// <summary>What plays: songs chosen by hand, songs of a folder in turn, or nothing (the music stops).</summary>
+/// <summary>What plays: the running order (songs and folders), or nothing (the music stops). Folder: only in files saved by 1.1.4 and before.</summary>
 public enum ScheduleSource { Songs, Folder, Stop }
+
+/// <summary>How the lines of the running order play each time: all in their order, all their songs shuffled, or one line — in turn, or at random.</summary>
+public enum ScheduleMix { All, Shuffle, Turn, Random }
 
 /// <summary>How the scheduled songs come in on the player's sound card.</summary>
 public enum ScheduleStart
@@ -43,17 +46,61 @@ public enum ScheduleStart
 /// <summary>After the scheduled songs (BK Audio Player's): back to the interrupted song where it was, the next song, or stop.</summary>
 public enum ScheduleAfter { Resume, Next, Stop }
 
-/// <summary>One song of a schedule: a file, a playlist file, a folder (all its songs), or a YouTube link.</summary>
+/// <summary>One line of a schedule's running order: a file, a playlist file, a YouTube link, or a folder (all its songs, or with <see cref="Turn"/> some of them).</summary>
 public sealed class ScheduleSong
 {
     public string Path { get; set; } = "";
     public string Name { get; set; } = "";
     /// <summary>A copy on this computer: where it was copied from (a network or USB drive). Null for any other song.</summary>
     public string? From { get; set; }
+    /// <summary>A folder that plays some of its songs each time, in turn: how many, in which order, and its round. Null: the line plays whole.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FolderTurn? Turn { get; set; }
 
     [JsonIgnore] public string Title => Name.Length > 0 ? Name : ScheduledEvent.SongName(Path);
 
-    public ScheduleSong Copy() => (ScheduleSong)MemberwiseClone();
+    public ScheduleSong Copy()
+    {
+        var c = (ScheduleSong)MemberwiseClone();
+        c.Turn = Turn?.Copy();
+        return c;
+    }
+}
+
+/// <summary>The conditions of a folder in a running order: how many of its songs play each time, their order, and which have played.</summary>
+public sealed class FolderTurn
+{
+    /// <summary>"count": <see cref="PerRun"/> songs each time; "time": as many whole songs as fit in <see cref="Minutes"/>.</summary>
+    public string Limit { get; set; } = "count";
+    public int PerRun { get; set; } = 1;
+    public int Minutes { get; set; } = 10;
+    /// <summary>"random" or "name" (1, 2, 3…, going on from where it stopped).</summary>
+    public string Order { get; set; } = "random";
+    public ScheduleRot? Rot { get; set; }
+
+    [JsonIgnore] public bool ByTime => Limit == "time";
+    [JsonIgnore] public bool ByName => Order == "name";
+
+    /// <summary>"2 songs", "songs for 10 min".</summary>
+    [JsonIgnore] public string HowMany => ByTime ? $"songs for {Minutes} min" : $"{PerRun} song{(PerRun == 1 ? "" : "s")}";
+    [JsonIgnore] public string OrderWords => ByName ? "by name" : "at random";
+
+    public bool SameRule(FolderTurn o) => Limit == o.Limit && PerRun == o.PerRun && Minutes == o.Minutes && Order == o.Order;
+
+    public FolderTurn Copy()
+    {
+        var c = (FolderTurn)MemberwiseClone();
+        c.Rot = Rot?.Copy();
+        return c;
+    }
+
+    public void Clean()
+    {
+        PerRun = Math.Clamp(PerRun, 1, ScheduledEvent.PerRunMax);
+        Minutes = Math.Clamp(Minutes, 1, ScheduledEvent.MinutesMax);
+        if (Limit != "time") Limit = "count";
+        if (Order != "name") Order = "random";
+    }
 }
 
 /// <summary>One start time of a schedule, with its optional "until" (at or before the start = the next day, 23:00 – 01:00).</summary>
@@ -94,8 +141,8 @@ public sealed class ScheduleRot
 }
 
 /// <summary>
-/// A schedule (BK Audio Player's Scheduler): songs — chosen by hand, or some songs of a folder in turn — played at one or more
-/// times of day (each with an optional "until"), on every day, one date, or chosen days; on the player's sound card (the music
+/// A schedule (BK Audio Player's Scheduler): a running order — songs, playlists, links, and folders that each play some of their
+/// songs in turn — played at one or more times of day (each with an optional "until"), on every day, one date, or chosen days; on the player's sound card (the music
 /// fades out, and after the songs goes back to the interrupted song, the next one, or stops) or on another card alongside the
 /// music. Times can be skipped beforehand, and single songs of a time.
 /// </summary>
@@ -113,15 +160,12 @@ public sealed class ScheduledEvent : INotifyPropertyChanged
     // ---------------------------------------------------------------- what plays
     public ScheduleSource Source { get; set; } = ScheduleSource.Songs;
     public List<ScheduleSong> Songs { get; set; } = new();
-    /// <summary>"Songs from a folder, in turn": the folder (with its subfolders).</summary>
-    public string Folder { get; set; } = "";
-    /// <summary>"count": <see cref="PerRun"/> songs each time; "time": as many whole songs as fit in <see cref="Minutes"/>.</summary>
-    public string Limit { get; set; } = "count";
-    public int PerRun { get; set; } = 2;
-    public int Minutes { get; set; } = 10;
-    /// <summary>"random" or "name" (1, 2, 3…, going on from where it stopped).</summary>
-    public string Order { get; set; } = "random";
-    public ScheduleRot? Rot { get; set; }
+    /// <summary>How the lines of <see cref="Songs"/> play each time.</summary>
+    public ScheduleMix Mix { get; set; } = ScheduleMix.All;
+    /// <summary>One line each time: the line (its index) that plays next.</summary>
+    public int NextLine { get; set; }
+    /// <summary>Shuffled: the order of the next time (a new one after each time, so that Coming up can show it).</summary>
+    public int Seed { get; set; }
 
     // ---------------------------------------------------------------- when
     public List<ScheduleTime> Times { get; set; } = new();
@@ -149,10 +193,13 @@ public sealed class ScheduledEvent : INotifyPropertyChanged
     public List<string> Fired { get; set; } = new();
     /// <summary>Times skipped beforehand: "yyyy-MM-dd hh:mm:ss".</summary>
     public List<string> Skips { get; set; } = new();
-    /// <summary>Songs skipped beforehand, by time ("yyyy-MM-dd hh:mm:ss" → song paths; a folder's: paths in the folder).</summary>
+    /// <summary>Songs skipped beforehand, by time ("yyyy-MM-dd hh:mm:ss" → their keys, see <see cref="Services.SchedulePlan"/>).</summary>
     public Dictionary<string, List<string>> SongSkips { get; set; } = new();
 
-    [JsonIgnore] public bool IsFolder => Source == ScheduleSource.Folder;
+    /// <summary>Has a folder that plays some of its songs in turn.</summary>
+    [JsonIgnore] public bool HasFolders => Source == ScheduleSource.Songs && Songs.Any(l => l.Turn != null);
+    /// <summary>One line of the running order plays each time (in turn, or at random).</summary>
+    [JsonIgnore] public bool OnePerTime => Mix is ScheduleMix.Turn or ScheduleMix.Random;
     [JsonIgnore] public bool OnMainCard => string.IsNullOrEmpty(Card);
 
     // ---------------------------------------------------------------- shown in the lists (worked out by the Scheduler; not saved)
@@ -183,11 +230,59 @@ public sealed class ScheduledEvent : INotifyPropertyChanged
     [JsonPropertyName("LastRun"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? OldLastRun { get => null; set => _oldLastRun = value; }
 
+    // 1.1.4 and before: a schedule of one folder ("Songs from a folder, in turn"); now a folder is a line of the running order
+    private string? _oldFolder, _oldLimit, _oldOrder;
+    private int? _oldPerRun, _oldMinutes;
+    private ScheduleRot? _oldRot;
+
+    [JsonPropertyName("Folder"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldFolder { get => null; set => _oldFolder = value; }
+    [JsonPropertyName("Limit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldLimit { get => null; set => _oldLimit = value; }
+    [JsonPropertyName("Order"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldOrder { get => null; set => _oldOrder = value; }
+    [JsonPropertyName("PerRun"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OldPerRun { get => null; set => _oldPerRun = value; }
+    [JsonPropertyName("Minutes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OldMinutes { get => null; set => _oldMinutes = value; }
+    [JsonPropertyName("Rot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ScheduleRot? OldRot { get => null; set => _oldRot = value; }
+
+    /// <summary>A schedule saved by an earlier version is moved to what it is now (<see cref="MigrateEvent"/>, <see cref="MigrateFolder"/>). True when something was moved.</summary>
+    public bool Migrate()
+    {
+        bool moved = MigrateEvent();
+        return MigrateFolder() || moved;
+    }
+
+    /// <summary>"Songs from a folder, in turn" becomes a running order of one line, the folder, with its number, order and round as they were.</summary>
+    private bool MigrateFolder()
+    {
+        if (Source != ScheduleSource.Folder) return false;
+        Source = ScheduleSource.Songs;
+        Songs = new();
+        if (!string.IsNullOrWhiteSpace(_oldFolder))
+        {
+            var line = new ScheduleSong
+            {
+                Path = _oldFolder,
+                Turn = new FolderTurn { Limit = _oldLimit ?? "count", PerRun = _oldPerRun ?? 2, Minutes = _oldMinutes ?? 10, Order = _oldOrder ?? "random", Rot = _oldRot }
+            };
+            Songs.Add(line);
+            // songs skipped beforehand were kept by their path in the folder
+            SongSkips = SongSkips.ToDictionary(kv => kv.Key, kv => kv.Value.Select(rel => Services.SchedulePlan.FullPath(line, rel)).ToList());
+        }
+        _oldFolder = _oldLimit = _oldOrder = null;
+        _oldPerRun = _oldMinutes = null;
+        _oldRot = null;
+        return true;
+    }
+
     /// <summary>
     /// A timed event saved by 1.0 (one time, one file, an action) becomes a schedule: its time (and "until"), its file as its one song,
-    /// and its action as how it comes in. Returns true when something was moved.
+    /// and its action as how it comes in.
     /// </summary>
-    public bool Migrate()
+    private bool MigrateEvent()
     {
         if (_oldTime is not { } time) return false;
         if (Times.Count == 0) Times.Add(new ScheduleTime { At = time, Until = _oldUntil });
@@ -230,6 +325,7 @@ public sealed class ScheduledEvent : INotifyPropertyChanged
     {
         if (string.IsNullOrEmpty(path)) return "";
         if (path.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return path;
+        if (Services.CategorySource.Parse(path) is { } category) return category.Name;
         var p = path.Replace('\\', '/').TrimEnd('/');
         var name = p[(p.LastIndexOf('/') + 1)..];
         int dot = name.LastIndexOf('.');
@@ -256,7 +352,6 @@ public sealed class ScheduledEvent : INotifyPropertyChanged
         c.PropertyChanged = null;
         c.Songs = Songs.Select(s => s.Copy()).ToList();
         c.Times = Times.Select(t => t.Copy()).ToList();
-        c.Rot = Rot?.Copy();
         c.Fired = new(Fired);
         c.Skips = new(Skips);
         c.SongSkips = SongSkips.ToDictionary(kv => kv.Key, kv => new List<string>(kv.Value));
@@ -266,21 +361,29 @@ public sealed class ScheduledEvent : INotifyPropertyChanged
     /// <summary>Takes the settings of <paramref name="from"/> (what the editor saved); what has happened stays.</summary>
     public void TakeSettings(ScheduledEvent from)
     {
-        bool sameFolder = from.Source == ScheduleSource.Folder && Source == ScheduleSource.Folder
-                          && string.Equals(Folder, from.Folder, StringComparison.OrdinalIgnoreCase);
-        bool sameRule = sameFolder && Order == from.Order && Limit == from.Limit && PerRun == from.PerRun && Minutes == from.Minutes;
+        // a folder that stays: its round goes on, also when the line moved (another number or order: its next songs are chosen again)
+        var before = Songs;
+        var next = NextLine >= 0 && NextLine < before.Count ? before[NextLine] : null;
+        var left = before.Where(l => l.Turn?.Rot != null).ToList();
         Name = from.Name;
         Enabled = from.Enabled;
         Source = from.Source;
-        Songs = from.Songs.Select(s => s.Copy()).ToList();
-        Folder = from.Folder;
-        Limit = from.Limit;
-        PerRun = from.PerRun;
-        Minutes = from.Minutes;
-        Order = from.Order;
-        // the same folder: its round goes on (another order or number: the next songs are chosen again)
-        if (!sameFolder) Rot = null;
-        else if (!sameRule && Rot != null) Rot.Next = new();
+        Songs = from.Songs.Select(l => l.Copy()).ToList();
+        foreach (var line in Songs)
+        {
+            if (line.Turn is not { } turn) continue;
+            bool Same(ScheduleSong l) => string.Equals(l.Path, line.Path, StringComparison.OrdinalIgnoreCase);
+            var old = left.FirstOrDefault(l => Same(l) && l.Turn!.SameRule(turn)) ?? left.FirstOrDefault(Same);
+            bool keepNext = old != null && left.Remove(old) && old.Turn!.SameRule(turn);
+            old ??= before.FirstOrDefault(l => l.Turn?.Rot != null && Same(l));           // (the folder a second time: what has played counts for it too)
+            turn.Rot = old?.Turn!.Rot!.Copy();
+            if (turn.Rot != null && !keepNext) turn.Rot.Next = new();
+        }
+        Mix = from.Mix;
+        // one line each time: the line that was next still is
+        bool IsNext(ScheduleSong l) => next != null && string.Equals(l.Path, next.Path, StringComparison.OrdinalIgnoreCase);
+        int at = NextLine < Songs.Count && NextLine >= 0 && IsNext(Songs[NextLine]) ? NextLine : Songs.FindIndex(IsNext);
+        NextLine = at >= 0 ? at : Songs.Count > 0 ? Math.Clamp(NextLine, 0, Songs.Count - 1) : 0;
         Times = from.Times.Select(t => t.Copy()).ToList();
         Repeat = from.Repeat;
         Days = from.Days;
@@ -297,14 +400,12 @@ public sealed class ScheduledEvent : INotifyPropertyChanged
     /// <summary>Keeps the values in range (what the editor and old files can hold).</summary>
     public void Clean()
     {
-        PerRun = Math.Clamp(PerRun, 1, PerRunMax);
-        Minutes = Math.Clamp(Minutes, 1, MinutesMax);
         Volume = Math.Clamp(Volume, 0, 100);
         FadeBefore = Math.Clamp(FadeBefore, 0, FadeBeforeMax);
-        if (Limit != "time") Limit = "count";
-        if (Order != "name") Order = "random";
         Times = Times.GroupBy(t => t.Key).Select(g => g.First()).OrderBy(t => t.At).ToList();
         if (Songs.Count > SongsMax) Songs = Songs.Take(SongsMax).ToList();
+        foreach (var l in Songs) l.Turn?.Clean();
+        NextLine = Math.Clamp(NextLine, 0, Math.Max(0, Songs.Count - 1));
         if (Repeat == ScheduleRepeat.Days && Days == DayFlags.None) Days = DayFlags.All;
         if (Repeat == ScheduleRepeat.Date && Date == null) Repeat = ScheduleRepeat.Daily;
     }

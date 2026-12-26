@@ -1,3 +1,5 @@
+using RadioPlayer.Controls;
+using RadioPlayer.Core.Models;
 using System.Windows;
 using System.Windows.Controls;
 using RadioPlayer.Core.Services;
@@ -18,11 +20,12 @@ public static class CodeDialog
         cancel.IsCancel = true;
 
         var panel = new StackPanel { Margin = new Thickness(20) };
-        panel.Children.Add(Ui.Text(message));
+        panel.Children.Add(CornerHelp.Room(Ui.Text(message)));
         panel.Children.Add(box);
         panel.Children.Add(Ui.ButtonBar(cancel, ok));
 
         var win = Ui.Dialog(owner, title, 420, 190, panel, resizable: false);
+        CornerHelp.Attach(win, WindowHelp.Code);
         win.SizeToContent = SizeToContent.Height;
         ok.Click += (_, _) => win.DialogResult = true;
         win.Loaded += (_, _) => box.Focus();
@@ -44,7 +47,7 @@ public static class CodeDialog
         cancel.IsCancel = true;
 
         var panel = new StackPanel { Margin = new Thickness(20) };
-        panel.Children.Add(Ui.Text(message));
+        panel.Children.Add(CornerHelp.Room(Ui.Text(message)));
         panel.Children.Add(Ui.Text($"New code (at least {ExitLock.MinLength} characters)", muted: true, size: 12));
         panel.Children.Add(first);
         panel.Children.Add(Ui.Text("Type it again", muted: true, size: 12));
@@ -53,6 +56,7 @@ public static class CodeDialog
         panel.Children.Add(Ui.ButtonBar(cancel, ok));
 
         var win = Ui.Dialog(owner, title, 440, 300, panel, resizable: false);
+        CornerHelp.Attach(win, WindowHelp.CodeSet);
         win.SizeToContent = SizeToContent.Height;
         ok.Click += (_, _) =>
         {
@@ -109,12 +113,13 @@ public static class CodeDialog
         cancel.IsCancel = true;
 
         var panel = new StackPanel { Margin = new Thickness(20) };
-        panel.Children.Add(Ui.Text(message));
+        panel.Children.Add(CornerHelp.Room(Ui.Text(message)));
         panel.Children.Add(box);
         panel.Children.Add(note);
         panel.Children.Add(Ui.ButtonBar(cancel, ok));
 
         var win = Ui.Dialog(owner, "Operator lock", 400, 200, panel, resizable: false);
+        CornerHelp.Attach(win, WindowHelp.OperatorLock);
         win.SizeToContent = SizeToContent.Height;
         ok.Click += (_, _) =>
         {

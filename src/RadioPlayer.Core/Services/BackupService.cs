@@ -12,10 +12,11 @@ public static class BackupService
 {
     public const string Extension = ".rscbackup";
     private const string MarkerName = "backup.json";
+    private const string AdsFile = "ads.json", AdsLogFolder = "Ads log";
     private const string PendingFolder = "restore-pending";
 
     /// <summary>Files and folders that are part of a backup, relative to the data folder.</summary>
-    private static readonly string[] IncludedFiles = { "settings.json", "library.db", "program.json", "schedule.json", "cartwall.json", "autosave.m3u8", "folder-rounds.json", StationBrand.LogoFileName };
+    private static readonly string[] IncludedFiles = { "settings.json", "library.db", "program.json", "schedule.json", AdsFile, "cartwall.json", "autosave.m3u8", "folder-rounds.json", StationBrand.LogoFileName };
     private const string DayLogFolder = "Schedules";
 
     public sealed record BackupInfo(string AppName, DateTime CreatedAt, int Files);
@@ -40,6 +41,13 @@ public static class BackupService
                 foreach (var f in Directory.EnumerateFiles(logs, "*.json"))
                 {
                     AddFile(zip, f, DayLogFolder + "/" + Path.GetFileName(f));
+                    count++;
+                }
+            var ads = Path.Combine(dataDir, AdsLogFolder);
+            if (Directory.Exists(ads))
+                foreach (var f in Directory.EnumerateFiles(ads, "*.csv"))
+                {
+                    AddFile(zip, f, AdsLogFolder + "/" + Path.GetFileName(f));
                     count++;
                 }
             var info = new BackupInfo(appName, DateTime.Now, count);
@@ -144,8 +152,9 @@ public static class BackupService
     {
         entryName = entryName.Replace('\\', '/');
         if (IncludedFiles.Contains(entryName)) return true;
-        return entryName.StartsWith(DayLogFolder + "/", StringComparison.Ordinal) && entryName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-               && entryName.IndexOf('/', DayLogFolder.Length + 1) < 0;
+        bool In(string folder, string ending) => entryName.StartsWith(folder + "/", StringComparison.Ordinal) && entryName.EndsWith(ending, StringComparison.OrdinalIgnoreCase)
+                                                 && entryName.IndexOf('/', folder.Length + 1) < 0;
+        return In(DayLogFolder, ".json") || In(AdsLogFolder, ".csv");
     }
 
     public static bool HasPendingRestore(string dataDir) => Directory.Exists(Path.Combine(dataDir, PendingFolder));
@@ -191,6 +200,7 @@ public static class BackupService
         foreach (var name in IncludedFiles)
         {
             var current = Path.Combine(dataDir, name);
+            if (name == AdsFile && !File.Exists(Path.Combine(from, name))) continue;         // (a backup from before there were ads: they stay)
             if (File.Exists(current)) File.Delete(current);
             if (File.Exists(current + SafeFile.BackupSuffix)) File.Delete(current + SafeFile.BackupSuffix);     // (the last good copy of the old data)
         }
@@ -201,6 +211,8 @@ public static class BackupService
         {
             var dest = Path.Combine(dataDir, Path.GetRelativePath(from, file));
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            // the ads log is the proof of what was broadcast, and it only grows: the longer one stays
+            if (Path.GetFileName(Path.GetDirectoryName(dest)) == AdsLogFolder && File.Exists(dest) && new FileInfo(dest).Length >= new FileInfo(file).Length) continue;
             File.Move(file, dest, overwrite: true);
         }
     }

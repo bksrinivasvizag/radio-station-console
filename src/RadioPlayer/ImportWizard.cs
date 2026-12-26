@@ -87,6 +87,7 @@ public sealed class ImportWizard
         root.Children.Add(new ScrollViewer { Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
 
         _win = Ui.Dialog(owner, "Import into the library", 680, 600, root);
+        CornerHelp.Attach(_win, WindowHelp.Import);
         _win.MinHeight = 420;
         _win.Closed += (_, _) => _scanCts?.Cancel();
         _kind.SelectionChanged += (_, _) => ForgetGenres();
@@ -353,11 +354,12 @@ public sealed class ImportWizard
 
     private void FillValues(ListRow r, int select)
     {
-        var values = _lib.GetCategories(Kind).Where(c => (Kind == TrackKind.Song ? c.List : 1) == r.List).ToList();
+        var values = _lib.GetCategoryTree(Kind).Rows.Where(c => (Kind == TrackKind.Song ? c.Category.List : 1) == r.List).ToList();
+        CategoryUi.Long(r.Value);
         r.Value.Items.Clear();
         r.Value.DisplayMemberPath = nameof(ComboItem<int>.Text);
         r.Value.Items.Add(new ComboItem<int>(0, "(choose)"));
-        foreach (var v in values) r.Value.Items.Add(new ComboItem<int>(v.Id, v.Name));
+        foreach (var v in values) r.Value.Items.Add(new ComboItem<int>(v.Category.Id, v.Path));
         r.Value.Items.Add(new ComboItem<int>(-1, "+ New value…"));
         r.Value.SelectedItem = r.Value.Items.Cast<ComboItem<int>>().FirstOrDefault(i => i.Value == select) ?? r.Value.Items[0];
     }
@@ -366,7 +368,7 @@ public sealed class ImportWizard
     {
         var name = CategoryUi.AskName(_win, _lib, "New value", $"New value for “{r.Name}”:", Kind, r.List);
         if (name == null) { r.Value.SelectedIndex = 0; return; }
-        var siblings = _lib.GetCategories(Kind).Where(c => (Kind == TrackKind.Song ? c.List : 1) == r.List);
+        var siblings = _lib.GetCategories(Kind).Where(c => (Kind == TrackKind.Song ? c.List : 1) == r.List && c.ParentId == 0);
         var c = _lib.AddCategory(name, Kind, CategoryUi.NextColor(siblings), r.List);
         FillValues(r, c.Id);
         ShowRow(r);
@@ -388,7 +390,7 @@ public sealed class ImportWizard
     }
 
     private Dictionary<string, Category> ValuesByName(ListRow r)
-        => _lib.GetCategories(Kind).Where(c => (Kind == TrackKind.Song ? c.List : 1) == r.List)
+        => _lib.GetCategories(Kind).Where(c => (Kind == TrackKind.Song ? c.List : 1) == r.List).OrderBy(c => c.ParentId != 0)      // (a main category first)
                .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
     private string SubfolderPreview(ListRow r)

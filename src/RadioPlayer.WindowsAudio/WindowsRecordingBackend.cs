@@ -9,7 +9,7 @@ namespace RadioPlayer.WindowsAudio;
 
 /// <summary>
 /// The Recorder's Windows part: every sound input Windows has (WASAPI capture, shared mode — the sound as it comes in, nothing
-/// "improved"), and Windows' own Media Foundation encoders for MP3 and FLAC (no program is downloaded). WAV is written by Core.
+/// "improved"), what every sound card plays (WASAPI loopback: all that goes to it, from every program), and Windows' own Media Foundation encoders for MP3 and FLAC (no program is downloaded). WAV is written by Core.
 /// </summary>
 public sealed class WindowsRecordingBackend : IRecordingBackend
 {
@@ -30,23 +30,46 @@ public sealed class WindowsRecordingBackend : IRecordingBackend
         catch { return null; }
     }
 
-    public IReadOnlyList<AudioDevice> GetInputDevices()
+    public IReadOnlyList<AudioDevice> GetInputDevices() => Devices(DataFlow.Capture);
+
+    public string DefaultOutputName => "Windows default sound card";
+
+    public string? DefaultOutputDevice()
+    {
+        try
+        {
+            using var en = new MMDeviceEnumerator();
+            using var d = en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
+            return d.FriendlyName;
+        }
+        catch { return null; }
+    }
+
+    public IReadOnlyList<AudioDevice> GetOutputDevices() => Devices(DataFlow.Render);
+
+    private static List<AudioDevice> Devices(DataFlow flow)
     {
         var list = new List<AudioDevice>();
         try
         {
             using var en = new MMDeviceEnumerator();
-            foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+            foreach (var d in en.EnumerateAudioEndPoints(flow, DeviceState.Active))
             {
                 list.Add(new AudioDevice(d.ID, d.FriendlyName));
                 d.Dispose();
             }
         }
-        catch { /* no audio service: no inputs */ }
+        catch { /* no audio service: no sound cards */ }
         return list;
     }
 
     public IAudioCapture OpenInput(string? deviceId)
+        => Open(deviceId, DataFlow.Capture, "No sound input is connected (a microphone, a line input or a USB mixer)", "That sound input is not connected");
+
+    public IAudioCapture OpenOutput(string? deviceId)
+        => Open(deviceId, DataFlow.Render, "No sound card is connected", "That sound card is not connected");
+
+    private static WasapiInput Open(string? deviceId, DataFlow flow, string none, string gone)
     {
         using var en = new MMDeviceEnumerator();
         MMDevice? dev = null;
@@ -56,28 +79,25 @@ public sealed class WindowsRecordingBackend : IRecordingBackend
             {
                 var d = en.GetDevice(deviceId);
                 if (d.State == DeviceState.Active) dev = d; else d.Dispose();
-                if (dev == null) throw new AudioDeviceUnavailableException("That sound input is not connected");
+                if (dev == null) throw new AudioDeviceUnavailableException(gone);
             }
-            else dev = en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+            else dev = en.GetDefaultAudioEndpoint(flow, Role.Console);
         }
         catch (AudioDeviceUnavailableException) { throw; }
         catch (Exception ex)
         {
-            throw new AudioDeviceUnavailableException(string.IsNullOrEmpty(deviceId)
-                ? "No sound input is connected (a microphone, a line input or a USB mixer)"
-                : "That sound input is not connected", ex);
+            throw new AudioDeviceUnavailableException(string.IsNullOrEmpty(deviceId) ? none : gone, ex);
         }
-        return new WasapiInput(dev);
+        return new WasapiInput(dev, plays: flow == DataFlow.Render);
     }
 
     public bool CanEncode(string format)
-        => format == "wav" || _can.GetOrAdd(format, f =>
+        => format is "wav" or "mp3" || _can.GetOrAdd(format, f =>                  // (MP3: Windows' encoder, else the player's own)
         {
             try
             {
                 MediaFoundationApi.Startup();
-                var sub = f == "mp3" ? AudioSubtypes.MFAudioFormat_MP3 : f == "flac" ? FlacSubtype : Guid.Empty;
-                return sub != Guid.Empty && MediaFoundationEncoder.SelectMediaType(sub, new WaveFormat(44100, 16, 2), f == "mp3" ? 192000 : 0) != null;
+                return f == "flac" && MediaFoundationEncoder.SelectMediaType(FlacSubtype, new WaveFormat(44100, 16, 2), 0) != null;
             }
             catch { return false; }
         });
@@ -87,7 +107,23 @@ public sealed class WindowsRecordingBackend : IRecordingBackend
         if (format == "wav") return new Core.Recording.WavRecordingWriter(path, sampleRate, channels);
         var sub = format == "mp3" ? AudioSubtypes.MFAudioFormat_MP3 : format == "flac" ? FlacSubtype : Guid.Empty;
         if (sub == Guid.Empty) throw new NotSupportedException($"Unknown format “{format}”");
+        if (format == "mp3" && !WindowsHasMp3(sampleRate, channels, kbps)) return new Core.Recording.Mp3RecordingWriter(path, sampleRate, channels, kbps);
         return new MediaFoundationRecordingEncoder(sub, format, path, sampleRate, channels, format == "mp3" ? kbps * 1000 : 0);
+    }
+
+    /// <summary>
+    /// Has Windows' encoder exactly this bitrate? It has no mono above 128 kbps and no 64 kbps in stereo at 48 kHz, and would write
+    /// another bitrate without a word; a Windows without the media parts has no MP3 encoder at all.
+    /// </summary>
+    internal static bool WindowsHasMp3(int sampleRate, int channels, int kbps)
+    {
+        try
+        {
+            MediaFoundationApi.Startup();
+            var type = MediaFoundationEncoder.SelectMediaType(AudioSubtypes.MFAudioFormat_MP3, new WaveFormat(sampleRate, 16, channels), kbps * 1000);
+            return type != null && type.SampleRate == sampleRate && type.ChannelCount == channels && type.AverageBytesPerSecond == kbps * 125;
+        }
+        catch { return false; }
     }
 
     /// <summary>Why Windows refused an input, in words the user can act on.</summary>
@@ -109,15 +145,18 @@ public sealed class WindowsRecordingBackend : IRecordingBackend
     {
         private readonly MMDevice _device;
         private readonly WasapiCapture _capture;
-        private readonly bool _float;
+        private readonly bool _float, _plays;
         private readonly int _channels, _bytes, _block;
         private float[] _buf = new float[4096];
         private volatile bool _closing;
+        private WasapiOut? _silence;
 
-        public WasapiInput(MMDevice device)
+        /// <param name="plays">What the card plays (loopback) instead of what comes in.</param>
+        public WasapiInput(MMDevice device, bool plays)
         {
             _device = device;
-            try { _capture = new WasapiCapture(device, true, 100); }
+            _plays = plays;
+            try { _capture = plays ? new WasapiLoopbackCapture(device) : new WasapiCapture(device, true, 100); }
             catch (Exception ex) { device.Dispose(); throw new AudioDeviceUnavailableException(Why(ex), ex); }
             var f = _capture.WaveFormat;
             _channels = Math.Max(1, f.Channels);
@@ -139,8 +178,26 @@ public sealed class WindowsRecordingBackend : IRecordingBackend
 
         public void Start()
         {
+            if (_plays) PlaySilence();
             try { _capture.StartRecording(); }
             catch (Exception ex) { throw new AudioDeviceUnavailableException(Why(ex), ex); }
+        }
+
+        /// <summary>
+        /// Windows hands over nothing while nothing plays on the card, and the recording would leave the pauses out: silence played
+        /// beside whatever plays keeps the sound coming.
+        /// </summary>
+        private void PlaySilence()
+        {
+            try
+            {
+                using var en = new MMDeviceEnumerator();
+                var out_ = new WasapiOut(en.GetDevice(_device.ID), AudioClientShareMode.Shared, true, 200);
+                _silence = out_;
+                out_.Init(new SilenceProvider(_capture.WaveFormat));
+                out_.Play();
+            }
+            catch { /* the card's sound is recorded all the same */ }
         }
 
         /// <summary>Whatever Windows gives (float or 16/24/32-bit, one or more channels) as stereo float: the first two channels.</summary>
@@ -177,6 +234,7 @@ public sealed class WindowsRecordingBackend : IRecordingBackend
             _closing = true;
             try { _capture.StopRecording(); } catch { /* gone */ }
             try { _capture.Dispose(); } catch { }
+            try { _silence?.Dispose(); } catch { }
             try { _device.Dispose(); } catch { }
         }
     }

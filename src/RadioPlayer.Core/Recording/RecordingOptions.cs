@@ -9,9 +9,14 @@ public sealed class RecordingOptions
     /// <summary>The source "what this player plays": the music as it goes to the on-air sound card.</summary>
     public const string PlayerSource = "player";
 
-    /// <summary>"" = the system's default input, <see cref="PlayerSource"/>, or the id of a sound input.</summary>
+    /// <summary>A source that starts with this is a sound card's own sound (all that plays on it): the card's id follows, or nothing for the default one.</summary>
+    public const string OutputPrefix = "out:";
+
+    public static bool IsOutput(string? source) => source?.StartsWith(OutputPrefix, StringComparison.Ordinal) == true;
+
+    /// <summary>"" = the system's default input, <see cref="PlayerSource"/>, the id of a sound input, or <see cref="OutputPrefix"/> and a sound card's id.</summary>
     public string Source { get; set; } = "";
-    /// <summary>The chosen input's name, so it is found again when the system gives it another id.</summary>
+    /// <summary>The chosen input's or sound card's name, so it is found again when the system gives it another id.</summary>
     public string SourceName { get; set; } = "";
     /// <summary>mp3, wav or flac.</summary>
     public string Format { get; set; } = "mp3";

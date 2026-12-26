@@ -297,7 +297,7 @@ public sealed class PlayerEngine : IDisposable
             // Never crossfade for longer than a third of the shorter track.
             double xf = CrossfadeSeconds;
             if (_next != null) xf = Math.Min(xf, Math.Min(cur.PlayLength.TotalSeconds, _next.PlayLength.TotalSeconds) / 3.0);
-            xf = Math.Max(xf, 0);
+            xf = cur.NoMix || _next is { NoMix: true } ? 0 : Math.Max(xf, 0);
 
             if (_next == null && !_nextRequested && remaining <= PrefetchSeconds)
             {

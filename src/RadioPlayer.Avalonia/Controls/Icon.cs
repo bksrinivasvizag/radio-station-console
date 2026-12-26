@@ -114,6 +114,7 @@ public sealed class Icon : Control
         ["search"] = new[] { "s|circle 11 11 7", "s|M21 21l-4.3-4.3" },
         ["plus"] = new[] { "s|M12 5v14M5 12h14" },
         ["edit"] = new[] { "s|M4 20h4L19 9l-4-4L4 16z", "s|M13.5 6.5l4 4" },
+        ["database"] = new[] { "s|M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z", "s|M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6", "s|M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" },
         ["folder"] = new[] { "s|M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" },
         ["chevronRight"] = new[] { "s|M9 6l6 6l-6 6" },
         ["chevronDown"] = new[] { "s|M6 9l6 6l6-6" },
@@ -121,7 +122,8 @@ public sealed class Icon : Control
         ["rec"] = new[] { "f|circle 12 12 7" },
         ["marker"] = new[] { "s|M6 21V4", "b|M6 4h11l-2.5 4l2.5 4H6z" },
         ["mic"] = new[] { "s|rect 9 3 6 11 3", "s|M5 11a7 7 0 0 0 14 0", "s|M12 18v3", "s|M9 21h6" },
-        ["gear"] = new[] { "s|circle 12 12 3", "s|M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" },
+        ["people"] = new[] { "s|circle 9 8 3.5", "s|M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6", "s|M16 4.8a3.5 3.5 0 0 1 0 6.4", "s|M18 14.4c2 .8 3.5 2.7 3.5 5.6" },
+        ["gear"] = new[] { "s1.7|M11.16 3.99L12.84 3.99L14.54 1.09L17.92 2.49L17.07 5.74L18.26 6.93L21.51 6.08L22.91 9.46L20.01 11.16L20.01 12.84L22.91 14.54L21.51 17.92L18.26 17.07L17.07 18.26L17.92 21.51L14.54 22.91L12.84 20.01L11.16 20.01L9.46 22.91L6.08 21.51L6.93 18.26L5.74 17.07L2.49 17.92L1.09 14.54L3.99 12.84L3.99 11.16L1.09 9.46L2.49 6.08L5.74 6.93L6.93 5.74L6.08 2.49L9.46 1.09z", "s1.7|circle 12 12 3.7" },
         ["calendar"] = new[] { "s|rect 3 5 18 16 2", "s|M3 10h18M8 3v4M16 3v4" },
         // MAC: the Segoe MDL2 glyphs the WPF windows wrote as text (the font exists only on Windows), drawn in the same line style
         ["phone"] = new[] { "s|rect 6.5 2 11 20 2.2", "s|M11 18h2" },                                                         // E8EA CellPhone (remote control)

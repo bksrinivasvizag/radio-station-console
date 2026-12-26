@@ -36,11 +36,48 @@ public static class MacAudioSelfTest
             Section(r, "Sound cards (CoreAudio)", ListDevices);
             Section(r, "Output AudioQueue on the default card (made, not started)", QueueCheck);
             Section(r, "Recording formats", Formats);
+            Section(r, "Recording what a sound card plays (made for every card, not started)", Taps);
         }
 
         if (!string.IsNullOrWhiteSpace(audioFile)) Section(r, "Decoding " + audioFile, s => Decode(s, audioFile!));
         else r.AppendLine("(No file given: decoding not checked.)");
         return r.ToString();
+    }
+
+    private static void Taps(StringBuilder r)
+    {
+        if (!OperatingSystem.IsMacOSVersionAtLeast(14, 2)) { r.AppendLine("Needs macOS 14.2 or later."); return; }
+        foreach (var (name, uid) in CoreAudioDevices.List(output: true).Select(d => (d.Name, (string?)d.Id)).Prepend(("Everything", null)))
+        {
+            try
+            {
+                using var tap = new MacOutputTap(uid);
+                r.AppendLine($"{name}: OK, {tap.Words}");
+            }
+            catch (Exception ex) { r.AppendLine($"{name}: FAILED: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>
+    /// A few seconds of the sound of this process alone (never another program's) through a tap, counted and thrown away. Without the
+    /// user's permission it is silent, but as long as it should be.
+    /// </summary>
+    public static string OwnSound(int seconds)
+    {
+        if (!OperatingSystem.IsMacOSVersionAtLeast(14, 2)) return "Needs macOS 14.2 or later.";
+        uint me = MacOutputTap.ThisProcess();
+        if (me == 0) return "This process plays nothing.";
+        long frames = 0;
+        float peak = 0;
+        string? stopped = null;
+        using var tap = new MacOutputTap(null, me);
+        tap.Samples += (b, o, n) => { frames += n; for (int i = o; i < o + 2 * n; i++) peak = Math.Max(peak, Math.Abs(b[i])); };
+        tap.Stopped += ex => stopped = ex?.Message ?? "no reason";
+        var sw = Stopwatch.StartNew();
+        tap.Start();
+        Thread.Sleep(seconds * 1000);
+        double t = sw.Elapsed.TotalSeconds;
+        return $"{tap.Words}: {frames} frames in {t:0.00} s ({frames / t / tap.SampleRate:P1} of the time), loudest {peak:0.000000}{(stopped != null ? ", stopped: " + stopped : "")}";
     }
 
     private static void Section(StringBuilder r, string title, Action<StringBuilder> body)

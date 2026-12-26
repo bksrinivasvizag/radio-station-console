@@ -113,6 +113,7 @@ public sealed class ScheduleCopies
     {
         if (IsYouTubeLive(s.Path)) return SongWhere.YouTubeLive;
         if (IsYouTube(s.Path)) return SongWhere.YouTube;
+        if (CategorySource.Is(s.Path)) return InDatabase(s.Path);
         if (NeedsCopy(s.Path)) return TrackInfo.IsAudioFile(s.Path) ? SongWhere.Waiting : SongWhere.Remote;
         if (Exists(s.Path) || Directory.Exists(s.Path)) return SongWhere.Here;
         return s.From != null && NeedsCopy(s.From) ? SongWhere.Waiting : SongWhere.Gone;
@@ -123,8 +124,15 @@ public sealed class ScheduleCopies
     {
         if (IsYouTubeLive(s.Path)) return SongWhere.YouTubeLive;
         if (IsYouTube(s.Path)) return SongWhere.YouTube;
+        if (CategorySource.Is(s.Path)) return InDatabase(s.Path);
         if (NeedsCopy(s.Path)) return SongWhere.Remote;
         return Exists(s.Path) || Directory.Exists(s.Path) ? SongWhere.Here : s.From != null ? SongWhere.Waiting : SongWhere.Gone;
+    }
+
+    private static SongWhere InDatabase(string category)
+    {
+        try { return CategorySource.Songs == null || CategorySource.Songs(category) != null ? SongWhere.Here : SongWhere.Gone; }
+        catch { return SongWhere.Here; }            // (the library is busy: that says nothing about the category)
     }
 
     public static string Words(SongWhere w) => w switch
@@ -145,12 +153,18 @@ public sealed class ScheduleCopies
         return local != null && Exists(local) ? local : abs;
     }
 
-    /// <summary>A folder's songs to copy here (the next) and to keep (also the last: they may still be playing).</summary>
+    /// <summary>The songs of its folders to copy here (the next) and to keep (also the last: they may still be playing).</summary>
     public IEnumerable<string> FolderSources(ScheduledEvent ev, bool withLast = false)
     {
-        if (!ev.IsFolder || ev.Rot == null || string.IsNullOrEmpty(ev.Folder) || !NeedsCopy(Path.Combine(ev.Folder, "x"))) return Array.Empty<string>();
-        var rels = ev.Rot.Next.Concat(withLast ? ev.Rot.Last : Enumerable.Empty<string>()).Distinct();
-        return rels.Select(r => Path.Combine(ev.Folder, r.Replace('/', Path.DirectorySeparatorChar))).ToList();
+        var all = new List<string>();
+        if (!ev.HasFolders) return all;
+        foreach (var line in ev.Songs)
+        {
+            bool category = CategorySource.Is(line.Path);             // (its songs may be on several drives: each is asked for itself)
+            if (line.Turn?.Rot is not { } rot || string.IsNullOrEmpty(line.Path) || (!category && !NeedsCopy(Path.Combine(line.Path, "x")))) continue;
+            all.AddRange(rot.Next.Concat(withLast ? rot.Last : Enumerable.Empty<string>()).Distinct().Select(r => SchedulePlan.FullPath(line, r)).Where(f => !category || NeedsCopy(f)));
+        }
+        return all;
     }
 
     public int WaitingCount(IEnumerable<ScheduledEvent> events)

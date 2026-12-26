@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using RadioPlayer.Core.Models;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -408,7 +409,10 @@ public partial class MainWindow
         var min = RecBarButton("", "Minimize", () => win.WindowState = WindowState.Minimized);
         var close = RecBarButton("", "Close (a recording goes on)", () => win.Close());
         foreach (var b in new FrameworkElement[] { min, close }) WindowChrome.SetIsHitTestVisibleInChrome(b, true);
-        AddCell(bar, icon, 0, 0); AddCell(bar, title, 0, 1); AddCell(bar, min, 0, 3); AddCell(bar, close, 0, 4);
+        var help = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        CornerHelp.Attach(win, WindowHelp.Recorder, help);
+        WindowChrome.SetIsHitTestVisibleInChrome(help, true);
+        AddCell(bar, icon, 0, 0); AddCell(bar, title, 0, 1); AddCell(bar, help, 0, 2); AddCell(bar, min, 0, 3); AddCell(bar, close, 0, 4);
         return bar;
     }
 
@@ -816,9 +820,12 @@ public partial class MainWindow
         _rsList = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         root.Children.Add(_rsList);
         var close = Ui.Button("Close", (_, _) => _recSchedWin?.Close(), minWidth: 80);
-        root.Children.Add(Ui.ButtonBar(close));
+        var rack = Ui.Button("Recorders 1, 2, 3…", (_, _) => OpenRack());
+        rack.ToolTip = "Three more recorders, each with its own times, sound, format and folder. They can all record at the same time.";
+        root.Children.Add(Ui.ButtonBar(rack, close));
         var win = Ui.Dialog(this, "Recording schedules", 560, 420,
                             new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root });
+        CornerHelp.Attach(win, WindowHelp.RecSchedules, head);
         win.SizeToContent = SizeToContent.Height;
         win.MaxHeight = SystemParameters.WorkArea.Height - 40;
         win.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) win.Close(); };
@@ -904,8 +911,8 @@ public partial class MainWindow
 
         var root = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
         var nameBox = new TextBox { Text = it.Name, MaxLength = 60, ToolTip = "For example: Murli class" };
-        root.Children.Add(Ui.Row("Name", nameBox, 90));
-        Info.AddTo(root, "The name it has in the lists. What it records from, the format and the folder are in Settings › Recording.");
+        var nameRow = Ui.Row("Name", nameBox, 90);
+        root.Children.Add(nameRow);
 
         // file name
         root.Children.Add(Ui.Caption("File name", topMargin: 12));
@@ -1105,6 +1112,7 @@ public partial class MainWindow
         Render();
         dlg = Ui.Dialog(owner, existing == null ? "New recording schedule" : "Edit recording schedule", 600, 700,
                         new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root });
+        CornerHelp.Attach(dlg, WindowHelp.RecSchedule, nameRow);
         dlg.SizeToContent = SizeToContent.Height;
         dlg.MaxHeight = SystemParameters.WorkArea.Height - 40;
         dlg.Tag = OpLockedTag;                  // (the operator lock stays open while it is up)

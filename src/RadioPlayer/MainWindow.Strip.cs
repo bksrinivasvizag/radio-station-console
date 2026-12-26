@@ -20,14 +20,14 @@ public partial class MainWindow
     private int _timelineHours = 2;
     private readonly DispatcherTimer _plannedDebounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
 
-    private sealed record TimelineRow(DateTime At, string Time, Brush Dot, CornerRadius DotRadius, string Title, string Sub, Brush Back);
+    private sealed record TimelineRow(DateTime At, string Time, Brush Dot, CornerRadius DotRadius, string Title, string Sub, Brush Back, string From, Brush FromInk);
     private sealed record AutoHourRow(string Hour, string Clock, string Note, Brush Dot, Brush Back, double Fade, FontWeight Weight);
 
     private void InitStrip()
     {
         _plannedDebounce.Tick += (_, _) => { _plannedDebounce.Stop(); RefreshPlanned(); };
         _playlist.Items.CollectionChanged += (_, _) => { _plannedDebounce.Stop(); _plannedDebounce.Start(); };
-        _auto.LogChanged += () => Dispatcher.BeginInvoke(new Action(RefreshAutoToday));
+        _auto.LogChanged += () => Dispatcher.BeginInvoke(() => { RefreshPlanned(); RefreshAutoToday(); AutoTabFollow(); });
         TimelinePanel.IsVisibleChanged += (_, _) => RefreshTimeline();
         SchedulerPanel.IsVisibleChanged += (_, _) => RefreshAutoToday();
         NextHourBar.SizeChanged += (_, _) => RefreshNextHour();
@@ -85,28 +85,32 @@ public partial class MainWindow
         LastTitleText.Text = _lastItem.Title;
         LastArtistText.Text = _lastItem.Artist;
         LastTimeText.Text = "ended " + _lastEndedAt.ToString("HH:mm");
-        LastLengthText.Text = FormatTime(_lastItem.Duration);
+        LastLengthText.Text = FormatTime(_lastItem.ListLength);
         LastLengthChip.Visibility = Visibility.Visible;
     }
 
     /// <summary>Coming up next card, and the "ends at" time on the On air card.</summary>
     private void UpdateComingUp(DateTime now)
     {
+        ShowIdleWords();
+        ShowPlayingOrigin();
         string ends = _engine.HasTrack && _playlist.CurrentEnds(now) is { } end ? "ends " + end.ToString("HH:mm:ss") : "";
         OnAirInfo.Text = ends.Length > 0 && _onAirFormat.Length > 0 ? ends + "  ·  " + _onAirFormat : ends;
 
         var next = _playlist.PeekNext();
         if (next == null)
         {
-            NextText.Text = "—";
-            NextArtistText.Text = _playlist.Items.Count == 0 ? "The playlist is empty" : "Nothing after this track";
+            // (nothing is queued, but AUTO knows what comes next)
+            var auto = _auto.ComingNext();
+            NextText.Text = auto is { At: not null } a ? a.Clock : "—";
+            NextArtistText.Text = AutoWords(auto) ?? (_playlist.Items.Count == 0 ? "The playlist is empty" : "Nothing after this track");
             NextInText.Text = "";
             NextChips.Visibility = Visibility.Collapsed;
             return;
         }
         NextText.Text = next.Title;
         NextArtistText.Text = next.Artist;
-        NextLengthText.Text = FormatTime(next.Duration);
+        NextLengthText.Text = FormatTime(next.ListLength);
         NextChips.Visibility = Visibility.Visible;
         if (_playlist.NextStarts(now) is { } at)          // (a fade, a silence, a part of the song and the speed all count)
         {
@@ -125,9 +129,74 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Above the playlist: the clock, the schedule or the folder that the playing song is from ("Clock: Hindi Fillers").</summary>
+    private void ShowPlayingOrigin()
+    {
+        var o = _playlist.CurrentItem is { } item ? SongOrigin.Of(item) : SongOrigin.None;
+        FitPlayingOrigin(o.Words.Length > 0);
+        string tip = $"On air now, from: {o.Words}";
+        if (PlaylistOriginText.Text == o.Words) return;
+        PlaylistOriginText.Text = o.Words;
+        PlaylistOriginText.SetResourceReference(TextBlock.ForegroundProperty, o.Kind is OriginKind.Schedule or OriginKind.Ads ? "WarnBrush" : "InfoBrush");
+        PlaylistOriginChip.ToolTip = tip;
+    }
+
+    /// <summary>
+    /// Those words only take the room that is free beside the buttons: a long name is cut short (its tip has all of it), and the
+    /// buttons stay on their line.
+    /// </summary>
+    private void FitPlayingOrigin(bool any)
+    {
+        double width = 0;
+        if (any && PlaylistTitleRow.Parent is DockPanel head)
+        {
+            double free = head.ActualWidth - PlaylistSummaryChip.DesiredSize.Width - 32;          // (its own padding, the margins)
+            foreach (UIElement c in head.Children) if (c != PlaylistTitleRow && c != PlaylistToolbar) free -= c.DesiredSize.Width;
+            foreach (UIElement c in PlaylistToolbar.Children) free -= c.DesiredSize.Width;
+            width = free >= 60 ? Math.Min(free, 190) : 0;                   // (a narrow player: the Timeline still says it)
+        }
+        if (width > 0) PlaylistOriginText.MaxWidth = width;
+        PlaylistOriginChip.Visibility = width > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>"AUTO starts it at 14:00"; null when auto mode is off or still getting ready.</summary>
+    private static string? AutoWords((string Clock, DateTime? At)? next)
+        => next is not { } n ? null : n.At is not { } at ? "AUTO has nothing more today" : at <= DateTime.Now ? "AUTO starts it now" : $"AUTO starts it at {at:HH:mm}";
+
+    private string _cartName = "";
+    private bool _cartIsJingle;
+
+    /// <summary>
+    /// The playlist is stopped: the On-air card says what is heard all the same (a jingle, a scheduled sound: the level bars move),
+    /// and the empty playlist says what AUTO does next.
+    /// </summary>
+    private void ShowIdleWords()
+    {
+        bool track = _engine.HasTrack, sound = _engine.ActiveCarts > 0;
+        CartText.Text = sound && track ? "♪ " + _cartName : "";                 // (over a song: beside ON AIR)
+        var next = _auto.ComingNext();
+        PlaylistHint.Text = next is not { } n ? "Drop audio files or folders here,\ndrag songs from the Library tab, or use the buttons above"
+            : n.At is { } at ? $"AUTO is on\n“{n.Clock}” {(at <= DateTime.Now ? "starts now" : $"starts at {at:HH:mm}")}"
+            : "AUTO is on, but no clock is planned for the rest of today.\nGive the coming hours a clock, or choose a default folder: Auto program › Week";
+        if (track) return;
+
+        PlayerArtistText.Text = next is { At: { } t } ? $"AUTO: “{next.Value.Clock}” {(t <= DateTime.Now ? "starts now" : $"starts at {t:HH:mm}")}"
+            : _playlist.Items.Count == 0 ? "Add songs from the left to start" : "Press play to start the playlist";
+        TitleText.Text = sound ? _cartName : "Nothing playing";
+        ArtistText.Text = !sound ? PlayerArtistText.Text : _cartIsJingle ? "A jingle plays. The playlist is stopped." : "A scheduled sound plays. The playlist is stopped.";
+        SetOnAirState(!sound ? "STOPPED" : _cartIsJingle ? "JINGLE" : "SCHEDULE", sound ? "WarnBrush" : "MutedBrush");
+    }
+
     private void UpdateNextEvent(DateTime now)
     {
         var next = SchedulesAhead(now, now.AddDays(8)).FirstOrDefault();
+        var ads = NextAdBreak(now);
+        if (ads != null && (next == null || ads.At <= next.At))
+        {
+            NextEventText.Text = "Next ads " + WhenWords(ads.At, now);
+            NextEventText.ToolTip = $"{AdViews.NextBreak(ads, _ads.Options, now)}\n{string.Join(", ", ads.Slots.Where(s => !s.Skipped).Select(s => s.Ad.Name))}";
+            return;
+        }
         if (next == null)
         {
             NextEventText.Text = _scheduler.On ? "No schedules ahead" : "Scheduler off";
@@ -136,23 +205,27 @@ public partial class MainWindow
             return;
         }
         var at = next.At;
-        var wait = at - now;
-        string when = wait.TotalHours >= 24 ? at.ToString("ddd HH:mm")
-                    : wait.TotalHours >= 1 ? $"{at:HH:mm} · in {(int)wait.TotalHours} h {wait.Minutes:00} min"
-                    : $"{at:HH:mm} · in {wait:mm\\:ss}";
-        NextEventText.Text = "Next schedule " + when;
+        NextEventText.Text = "Next schedule " + WhenWords(at, now);
         NextEventText.ToolTip = $"{NameOf(next.Event)}: {_scheduler.SongsWords(next.Event)} · {SchedulerService.HowWords(next.Event)} — {at:dddd HH:mm:ss}";
+    }
+
+    /// <summary>"10:30 · in 05:12", "Mon 10:30".</summary>
+    private static string WhenWords(DateTime at, DateTime now)
+    {
+        var wait = at - now;
+        return wait.TotalHours >= 24 ? at.ToString("ddd HH:mm")
+             : wait.TotalHours >= 1 ? $"{at:HH:mm} · in {(int)wait.TotalHours} h {wait.Minutes:00} min"
+             : $"{at:HH:mm} · in {(wait < TimeSpan.Zero ? TimeSpan.Zero : wait):mm\\:ss}";
     }
 
     // =================================================================== schedules ahead
 
+    /// <summary>The ad breaks between two moments (none while the ads are off).</summary>
+    private IEnumerable<AdBreak> AdsAhead(DateTime from, DateTime until) => _ads.Options.On ? _ads.Breaks(from, until) : Array.Empty<AdBreak>();
+
     /// <summary>The times schedules play between two moments (not the skipped ones), in order.</summary>
     private IEnumerable<ScheduleOccurrence> SchedulesAhead(DateTime from, DateTime until)
         => _scheduler.Upcoming(from, until).Where(o => !o.Skipped && o.At > from);
-
-    /// <summary>When each coming playlist track plays: the one on air first. Nothing when the player is stopped.</summary>
-    private IEnumerable<(DateTime Start, DateTime End, PlaylistItem Item)> PlannedPlaylist(DateTime now, DateTime until)
-        => _playlist.Planned(now, until);
 
     // =================================================================== next-hour strip under the player
 
@@ -167,9 +240,12 @@ public partial class MainWindow
         double X(DateTime t) => Math.Clamp((t - now).TotalSeconds / 3600.0, 0, 1) * width;
 
         int n = 0;
-        foreach (var (start, stop, item) in PlannedPlaylist(now, end))
+        foreach (var c in _auto.Coming(now, end))          // (with AUTO on: also what it will queue)
         {
+            var (start, stop, title, artist) = (c.Start, c.End, c.Title, c.Artist);
+            string from = c.Origin.Words.Length > 0 ? $"\n{c.Origin.Words}" : "";
             double x = X(start);
+            string name = string.IsNullOrWhiteSpace(artist) ? title : $"{artist} - {title}";
             var block = new Border
             {
                 HorizontalAlignment = HorizontalAlignment.Left,
@@ -177,21 +253,23 @@ public partial class MainWindow
                 Width = Math.Max(1, X(stop) - x - 1),
                 CornerRadius = new CornerRadius(2),
                 Opacity = n++ % 2 == 0 ? 0.85 : 0.5,
-                ToolTip = $"{start:HH:mm:ss}  {item.Info.DisplayName}"
+                ToolTip = $"{start:HH:mm:ss}  {name}{from}"
             };
             block.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
             NextHourBar.Children.Add(block);
         }
 
         string label = "";
-        var ahead = SchedulesAhead(now, end).ToList();
+        var ahead = SchedulesAhead(now, end).Select(o => (o.At, o.Label, Name: NameOf(o.Event), Tip: $"{o.Label}  {NameOf(o.Event)}"))
+            .Concat(AdsAhead(now, end).Where(b => !b.Skipped).Select(b => (b.At, b.Label, Name: "Ads", Tip: $"{b.Label}  Ads: {string.Join(", ", b.Slots.Where(s => !s.Skipped).Select(s => s.Ad.Name))}")))
+            .OrderBy(x => x.At).ToList();
         foreach (var o in ahead)
         {
-            var mark = new Border { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(Math.Max(0, X(o.At) - 1), 0, 0, 0), Width = 3, ToolTip = $"{o.Label}  {NameOf(o.Event)}" };
+            var mark = new Border { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(Math.Max(0, X(o.At) - 1), 0, 0, 0), Width = 3, ToolTip = o.Tip };
             mark.SetResourceReference(Border.BackgroundProperty, "WarnBrush");
             NextHourBar.Children.Add(mark);
         }
-        if (ahead.FirstOrDefault() is { } first) label = $"{NameOf(first.Event)} {first.Label}";
+        if (ahead.Count > 0) label = $"{ahead[0].Name} {ahead[0].Label}";
         NextHourLabel.Text = label;
     }
 
@@ -209,38 +287,43 @@ public partial class MainWindow
         if (!TimelinePanel.IsVisible) return;
         var now = DateTime.Now;
         var until = _timelineHours >= 24 ? now.Date.AddDays(1) : now.AddHours(_timelineHours);
-        Brush accent = Res("AccentBrush"), warn = Res("WarnBrush"), accent2 = Res("Accent2Brush"), panel2 = Res("Panel2Brush"), none = Brushes.Transparent;
+        Brush accent = Res("AccentBrush"), warn = Res("WarnBrush"), accent2 = Res("Accent2Brush"), panel2 = Res("Panel2Brush"), info = Res("InfoBrush"), none = Brushes.Transparent;
+        Brush InkOf(SongOrigin o) => o.Kind is OriginKind.Schedule or OriginKind.Ads ? warn : info;       // (what a song plays for, in small bright letters)
 
         var rows = new List<TimelineRow>();
-        foreach (var (start, _, item) in PlannedPlaylist(now, until))
+        var coming = _auto.Coming(now, until);
+        foreach (var c in coming)
         {
-            bool onAir = ReferenceEquals(item, _playlist.CurrentItem);
-            rows.Add(new TimelineRow(start, start.ToString("HH:mm:ss"), accent, new CornerRadius(5), item.Title,
-                $"{(string.IsNullOrWhiteSpace(item.Artist) ? "" : item.Artist + " · ")}{FormatTime(item.Duration)}{(onAir ? " · on air now" : "")}", onAir ? panel2 : none));
+            // (a clock of the auto program, and then its songs: those in the playlist and those AUTO will put there)
+            if (c.NewClock != null)
+                rows.Add(new TimelineRow(c.Start, c.Start.ToString("HH:mm:ss"), accent2, new CornerRadius(2), c.Origin.Words, $"{c.ClockTracks} track{(c.ClockTracks == 1 ? "" : "s")}{(c.NewClock == ProgramData.DefaultClockName ? "" : " from this clock")}", none, "", info));
+            bool onAir = c.Item != null && ReferenceEquals(c.Item, _playlist.CurrentItem);
+            rows.Add(new TimelineRow(c.Start, c.Start.ToString("HH:mm:ss"), accent, new CornerRadius(5), c.Title,
+                $"{(string.IsNullOrWhiteSpace(c.Artist) ? "" : c.Artist + " · ")}{FormatTime(c.Length)}{(onAir ? " · on air now" : "")}", onAir ? panel2 : none, c.Origin.Words, InkOf(c.Origin)));
         }
         if (_playlist.CurrentItem == null)
         {
             // stopped: list what is waiting, without times
-            foreach (var item in _playlist.Items.Where(i => !i.IsPlayed && !i.IsMissing).Take(40))
+            foreach (var item in _playlist.Items.Where(i => !i.IsPlayed && !i.IsMissing && coming.All(c => c.Item != i)).Take(40))
+            {
+                var origin = SongOrigin.Of(item);
                 rows.Add(new TimelineRow(now, "waiting", accent, new CornerRadius(5), item.Title,
-                    $"{(string.IsNullOrWhiteSpace(item.Artist) ? "" : item.Artist + " · ")}{FormatTime(item.Duration)}", none));
+                    $"{(string.IsNullOrWhiteSpace(item.Artist) ? "" : item.Artist + " · ")}{FormatTime(item.ListLength)}", none, origin.Words, InkOf(origin)));
+            }
         }
+        int first = 0;                                         // (at the same time as a clock the ads go first, then the schedule)
+        foreach (var b in AdsAhead(now, until))
+            rows.Insert(first++, new TimelineRow(b.At, b.At.ToString("HH:mm:ss"), warn, new CornerRadius(2), SongOrigin.OfAds(b.Name).Words + (b.Skipped ? " — skipped" : ""),
+                b.Skipped ? "Skipped (Ads › Today's breaks): nothing plays" : $"{string.Join(", ", b.Slots.Where(s => !s.Skipped).Select(s => s.Ad.Name))} · {AdReport.Length(b.Seconds)} · {AdViews.StartWords(_ads.Options)}", none, "", warn));
         foreach (var o in _scheduler.Upcoming(now, until).Where(o => o.At > now))      // the schedules (in amber, as their songs in the playlist)
         {
             var ev = o.Event;
-            rows.Add(new TimelineRow(o.At, o.At.ToString("HH:mm:ss"), warn, new CornerRadius(2), NameOf(ev) + (o.Skipped ? " — skipped" : ""),
-                o.Skipped ? "Skipped (Coming up › Skip): nothing plays" : $"{_scheduler.SongsWords(ev)} · {SchedulerService.HowWords(ev)}{(o.End is { } e ? $" · until {e:HH:mm}" : "")}", none));
+            rows.Insert(first++, new TimelineRow(o.At, o.At.ToString("HH:mm:ss"), warn, new CornerRadius(2), SongOrigin.OfSchedule(NameOf(ev)).Words + (o.Skipped ? " — skipped" : ""),
+                o.Skipped ? "Skipped (Coming up › Skip): nothing plays" : $"{_scheduler.SongsWords(ev)} · {SchedulerService.HowWords(ev)}{(o.End is { } e ? $" · until {e:HH:mm}" : "")}", none, "", warn));
         }
-        if (_auto.Enabled && _auto.Log is { } log)
-        {
-            foreach (var hour in log.Entries.Where(x => x.PlannedStart > now && x.PlannedStart <= until).GroupBy(x => x.Hour))
-            {
-                var first = hour.OrderBy(x => x.PlannedStart).First();
-                rows.Add(new TimelineRow(first.PlannedStart, first.PlannedStart.ToString("HH:mm:ss"), accent2, new CornerRadius(2),
-                    "AUTO: " + (string.IsNullOrWhiteSpace(first.ClockName) ? "next hour" : first.ClockName), $"{hour.Count()} items from the day log", none));
-            }
-        }
-        TimelineList.ItemsSource = rows.OrderBy(r => r.At).Take(300).ToList();
+        // (drawn again only when it looks different: a whole day of AUTO is a long list)
+        var shown = rows.OrderBy(r => r.At).Take(400).Select(r => r with { At = default }).ToList();
+        if (TimelineList.ItemsSource is not List<TimelineRow> old || !old.SequenceEqual(shown)) TimelineList.ItemsSource = shown;
         TimelineNow.Text = now.ToString("HH:mm");
     }
 
@@ -264,19 +347,22 @@ public partial class MainWindow
         }
 
         ShowAutoToday(true);
-        int hourNow = DateTime.Now.Hour;
+        var now = DateTime.Now;
+        // the part of the day that runs now (an hour, or a program): the last one that has begun, unless it ended early in an hour before
+        var parts = log.Parts();
+        var blockNow = parts.LastOrDefault(p => today.AddMinutes(p.From) <= now) is { Entries: not null } b
+                       && (b.From / 60 == now.Hour || b.Entries.Max(x => x.PlannedEnd) > now) ? b.From : -1;
         Brush accent = Res("AccentBrush"), accent2 = Res("Accent2Brush"), muted = Res("MutedBrush"), panel2 = Res("Panel2Brush"), none = Brushes.Transparent;
-        var rows = log.Entries.GroupBy(x => x.Hour).OrderBy(g => g.Key).Select(g =>
+        var rows = parts.Select(p =>
         {
-            bool current = g.Key == hourNow, past = g.Key < hourNow;
-            var length = TimeSpan.FromSeconds(g.Sum(x => x.DurationSeconds));
-            var clock = g.Select(x => x.ClockName).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c)) ?? "(no clock)";
-            string note = current ? (_auto.Enabled ? "on air now" : "this hour") : $"{g.Count()} items · {FormatTime(length)}";
-            return new AutoHourRow($"{g.Key:00}:00", clock, note, current ? accent2 : past ? muted : accent, current ? panel2 : none,
+            bool current = p.From == blockNow, past = !current && today.AddMinutes(p.From) <= now;
+            var length = TimeSpan.FromSeconds(p.Entries.Sum(x => x.DurationSeconds));
+            string note = current ? (_auto.Enabled ? "on air now" : "now") : $"{p.Entries.Count} items · {FormatTime(length)}";
+            return new AutoHourRow(DayTime.Text(p.From), p.Clock.Length > 0 ? p.Clock : "(no clock)", note, current ? accent2 : past ? muted : accent, current ? panel2 : none,
                 past ? 0.5 : 1, current ? FontWeights.SemiBold : FontWeights.Normal);
         }).ToList();
         AutoTodayList.ItemsSource = rows;
-        AutoTodayNote.Text = $"{rows.Count} hours · AUTO {(_auto.Enabled ? "ON" : "off")}";
+        AutoTodayNote.Text = $"{rows.Count} {(log.Entries.All(x => x.Minute == 0) ? "hours" : "parts")} · AUTO {(_auto.Enabled ? "ON" : "off")}";
     }
 
     /// <summary>Today's hours take part of the Scheduler tab only when there are any: without a day log the schedules have all of it.</summary>

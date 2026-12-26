@@ -40,11 +40,16 @@ public sealed class PlaylistController
     /// <summary>The song the running silence waits for.</summary>
     public PlaylistItem? GapNext { get; private set; }
 
+    /// <summary>The song that has just left the air ran to its end (for <see cref="SongFinished"/>).</summary>
+    public bool EndedByItself => _lastEndNatural;
     private bool _lastEndNatural;            // the last track that left the air ran to its end (not stopped, not skipped)
 
     /// <summary>Folders in the playlist: chooses their songs and keeps their rounds (null: folder rows do not play).</summary>
     public FolderQueue? Folders { get; set; }
     private int _folderAttempt, _folderGroupN;
+
+    /// <summary>Where the sound of each song begins and ends, for <see cref="AppSettings.SkipSilence"/> (null: silence is never skipped).</summary>
+    public SilenceStore? Silence { get; set; }
 
     /// <summary>A folder's songs being chosen (one at a time per folder row: playing it and lining it up ahead share it).</summary>
     private sealed class FolderPick
@@ -77,11 +82,19 @@ public sealed class PlaylistController
     /// <summary>A scheduled song left the playlist after it played (or was taken out by the Scheduler).</summary>
     public event Action<PlaylistItem>? ScheduledSongLeft;
 
-    /// <summary>Reads songs for the Scheduler (a folder: its songs; a playlist file: its songs; a YouTube link stays a link), away from the UI thread.</summary>
-    public static async Task<List<TrackInfo>> ReadTracksAsync(IEnumerable<string> paths)
+    /// <summary>
+    /// Reads songs for the Scheduler (a folder: its songs; a playlist file: its songs, and some songs of each folder row in it, as when
+    /// the playlist plays; a YouTube link stays a link), away from the UI thread. <paramref name="count"/>: those songs count as played.
+    /// </summary>
+    public async Task<List<TrackInfo>> ReadTracksAsync(IEnumerable<string> paths, bool count = true)
     {
         var list = paths.ToList();
-        return await Task.Run(() => ExpandPaths(list).Select(TrackInfo.Read).ToList());
+        var folders = Folders;
+        var defaults = (_settings.FolderDefaults ?? new FolderEntryOptions()).Clean();
+        return await Task.Run(() => ExpandPaths(list, folderLines: true).SelectMany(p =>
+            !FolderLine.IsLine(p) ? new[] { p }
+            : folders != null && FolderLine.Parse(p) is { } d ? folders.Pick(d.Folder, d.Options ?? defaults, count).Paths
+            : Array.Empty<string>()).Select(TrackInfo.Read).ToList());
     }
 
     /// <summary>
@@ -136,6 +149,7 @@ public sealed class PlaylistController
         var made = await Task.Run(() => files.Select(f => MakeItem(f, source)).OfType<PlaylistItem>().ToList());
         if (index < 0 || index > Items.Count) index = Items.Count;
         foreach (var item in made) Items.Insert(index++, item);
+        FollowAdded();
         RecalculateTimes();
         foreach (var f in made.Where(i => i.IsFolder)) RefreshFolderInfo(f);
     }
@@ -193,7 +207,7 @@ public sealed class PlaylistController
     {
         if (folder.FolderPath is not { } path) return;
         var o = OptionsOf(folder);
-        string words = "Folder · " + o.Words() + (folder.FolderOptions == null ? " (default)" : "");
+        string words = $"{folder.Artist} · " + o.Words() + (folder.FolderOptions == null ? " (default)" : "");          // ("Folder" or "Category")
         if (folder.FolderInfo.Length == 0 || !folder.FolderInfo.StartsWith(words, StringComparison.Ordinal)) folder.FolderInfo = words;
         if (Folders is not { } fq) return;
         Task.Run(() => fq.Info(path, o)).ContinueWith(t =>
@@ -296,7 +310,7 @@ public sealed class PlaylistController
         var kids = new List<PlaylistItem>();
         foreach (var info in songs)
         {
-            var kid = new PlaylistItem(info) { Source = $"Folder “{folder.Title}” in the playlist", FromFolder = folder, FolderGroup = g };
+            var kid = new PlaylistItem(info) { Source = $"{folder.Artist} “{folder.Title}” in the playlist", FromFolder = folder, FolderGroup = g };
             if (o.Cut == "cut" && (info.Duration <= TimeSpan.Zero || info.Duration.TotalSeconds > o.CutMin * 60 + 1)) kid.CutSeconds = o.CutMin * 60;
             Items.Insert(index++, kid);
             kids.Add(kid);
@@ -304,7 +318,7 @@ public sealed class PlaylistController
         if (o.Then == "stop" && kids.Count > 0) kids[^1].StopAfter = true;
         folder.IsPlayed = true;
         folder.FolderPassed = false;
-        folder.FolderInfo = "Folder · " + o.Words() + (folder.FolderOptions == null ? " (default)" : "") + (o.Rep == "round" ? $" · {r.Played} of {r.Total} played" : "");
+        folder.FolderInfo = $"{folder.Artist} · " + o.Words() + (folder.FolderOptions == null ? " (default)" : "") + (o.Rep == "round" ? $" · {r.Played} of {r.Total} played" : "");
         string count = kids.Count == 1 ? "1 song" : $"{kids.Count} songs";
         Notice?.Invoke($"“{folder.Title}”: {count}{(r.Secs > 0 ? $" ({ClockText(r.Secs)})" : "")}"
                        + (o.Rep == "round" ? $" · {r.Played} of {r.Total} played this round" : ""));
@@ -330,7 +344,22 @@ public sealed class PlaylistController
     public void AddTracks(IEnumerable<TrackInfo> tracks, string source = "")
     {
         foreach (var t in tracks) Items.Add(new PlaylistItem(t) { Source = source });
+        FollowAdded();
         RecalculateTimes();
+    }
+
+    /// <summary>The songs that had played when "loop all" lined up the start of the list, because nothing followed the song on air.</summary>
+    private List<PlaylistItem>? _beforeLoop;
+
+    /// <summary>Songs were added at the end while "loop all" was about to begin the list again: they follow now, not the start of the list.</summary>
+    private void FollowAdded()
+    {
+        if (_beforeLoop is not { } played || _engine.Current == null || CurrentItem is not { } cur) return;
+        if (!Items.Skip(Items.IndexOf(cur) + 1).Any(Playable)) return;
+        _beforeLoop = null;
+        foreach (var i in played) i.IsPlayed = true;
+        DropNext();
+        PrepareNext(_engine.Current);
     }
 
     /// <summary>
@@ -557,31 +586,82 @@ public sealed class PlaylistController
     /// </summary>
     private void ApplyCut(TrackVoice voice, PlaylistItem item, bool playing = false)
     {
-        double start = item.StartSeconds;
+        voice.NoMix = item.IsAd;
+        voice.Level = item.VolumeDb == 0 ? 1f : (float)Math.Pow(10, Math.Clamp(item.VolumeDb, -40, 12) / 20);
+        var sound = item.Sound = SkipsSilence(item) && Silence!.TryGet(item.Path, out var known) ? known : default;
+        double start = item.PlayFrom;
         if (item.ResumeSeconds > 0 && !playing && (voice.Length <= TimeSpan.Zero || item.ResumeSeconds < voice.Length.TotalSeconds - 2))
             start = Math.Max(start, item.ResumeSeconds);              // (a song a schedule interrupted: on from where it was)
         if (start < 0 || (voice.Length > TimeSpan.Zero && start >= voice.Length.TotalSeconds - 1)) start = 0;   // (past its end: from its start)
         if (start > 0 && !playing)
         {
             voice.Seek(TimeSpan.FromSeconds(start));
-            voice.FadeTo(0f, TimeSpan.Zero);
-            voice.FadeTo(1f, TimeSpan.FromSeconds(PartFadeIn), FadeShape.EqualPower);
+            if (start != sound.From)                                  // (from its first sound on: nothing to fade in)
+            {
+                voice.FadeTo(0f, TimeSpan.Zero);
+                voice.FadeTo(1f, TimeSpan.FromSeconds(item.IsAd ? AdEdge : PartFadeIn), FadeShape.EqualPower);
+            }
         }
         double cut = item.CutSeconds;
-        if (cut <= 0 || cut <= start + 1 || (voice.Length > TimeSpan.Zero && cut >= voice.Length.TotalSeconds))
+        if (cut <= 0 || cut <= start + 1 || (voice.Length > TimeSpan.Zero && cut >= voice.Length.TotalSeconds) || (sound.To > start + 1 && cut >= sound.To))
         {
-            voice.SetEnd(null, 0);
+            voice.SetEnd(sound.To > start + 1 ? TimeSpan.FromSeconds(sound.To) : null, 0);        // (only silence is left: the song has ended)
             return;
         }
-        double fade = Math.Max(0.5, Math.Min(Math.Max(1, _settings.FadeOutSeconds), (cut - start) / 4));
+        double fade = item.IsAd ? AdEdge : Math.Max(0.5, Math.Min(Math.Max(1, _settings.FadeOutSeconds), (cut - start) / 4));
         double end = cut;
         // the playing song is already past the part: it fades out from where it is
         if (playing && voice.Position.TotalSeconds > end - fade) end = voice.Position.TotalSeconds + fade * voice.Speed;
         voice.SetEnd(TimeSpan.FromSeconds(end), fade);
     }
 
+    // ---------------------------------------------------------------- the silence at the start and the end of songs
+
+    /// <summary>The silence around this song is passed over (never an ad's: it is paid for as it is; a live stream has no ends).</summary>
+    private bool SkipsSilence(PlaylistItem item)
+        => _settings.SkipSilence && Silence != null && !item.IsAd && !item.IsFolder && !AudioBackend.IsStream(item.Path);
+
+    /// <summary>Call after <see cref="AppSettings.SkipSilence"/> changed: it counts from now on, for the playing song too.</summary>
+    public void SkipSilenceChanged()
+    {
+        foreach (var i in Items) i.Sound = default;
+        TimingChanged();
+        if (_engine.Current is { Tag: PlaylistItem } voice) FindSilence(voice);
+    }
+
+    /// <summary>
+    /// A song went on air: when it was not measured yet, that is done now, and as soon as it is known the song goes to its first sound.
+    /// The song after it is measured ahead of its turn.
+    /// </summary>
+    private void FindSilence(TrackVoice voice)
+    {
+        if (voice.Tag is not PlaylistItem item) return;
+        var ahead = PeekNext() is { } n && n != item && SkipsSilence(n) ? n.Path : null;
+        if (SkipsSilence(item) && !Silence!.TryGet(item.Path, out _))
+            Silence.MeasureAsync(item.Path).ContinueWith(t => _ui.Post(_ =>
+            {
+                if (t.Result is not { } sound || _engine.Current != voice || !SkipsSilence(item)) return;
+                double at = voice.Position.TotalSeconds;
+                if (item.StartSeconds <= 0 && at < sound.From - 0.2 && at < 4) voice.Seek(TimeSpan.FromSeconds(sound.From));       // (not a song that goes on from further in)
+                ApplyCut(voice, item, playing: true);
+                RecalculateTimes();
+            }, null), TaskScheduler.Default);
+        if (ahead != null && !Silence!.TryGet(ahead, out _)) _ = Silence.MeasureAsync(ahead);
+    }
+
+    /// <summary>A song that is lined up is measured first, when there is time for it before the song on air ends (not on the UI thread).</summary>
+    private void MeasureAhead(PlaylistItem item, TrackVoice current)
+    {
+        if (!SkipsSilence(item) || Silence!.TryGet(item.Path, out _)) return;
+        double time = Math.Min(8, current.RealRemaining.TotalSeconds - _engine.CrossfadeSeconds - 2);
+        var task = Silence.MeasureAsync(item.Path);
+        if (time > 0) task.Wait(TimeSpan.FromSeconds(time));
+    }
+
     /// <summary>A song set to start part-way in ("From 1:02 to 3:00") fades in over this many seconds.</summary>
     public const double PartFadeIn = 1.0;
+    /// <summary>An ad that is a part of its file starts and ends there at once (only no click).</summary>
+    private const double AdEdge = 0.03;
 
     /// <summary>
     /// Songs with a set time (as BK Audio Player's "Play at a specific time"): call about once a second.
@@ -589,7 +669,7 @@ public sealed class PlaylistController
     /// </summary>
     public void Tick(DateTime now)
     {
-        var due = Items.Where(i => i.PlayAt is { } at && at <= now && !i.IsMissing).OrderBy(i => i.PlayAt).FirstOrDefault();
+        var due = Items.Where(i => i.PlayAt is { } at && at <= now && !i.IsMissing && !i.AutoTimed).OrderBy(i => i.PlayAt).FirstOrDefault();
         if (due == null) return;
         var at = due.PlayAt!.Value;
         due.PlayAt = null;
@@ -601,11 +681,19 @@ public sealed class PlaylistController
             return;
         }
         if (due == CurrentItem && _engine.Current != null) { RefreshNext(); return; }
-        CancelGap(raise: false);
-        due.IsPlayed = false;
-        MoveItems(new[] { due }, NextSlot);
         Notice?.Invoke($"“{due.Title}” plays now — its set time ({at:HH:mm}).");
-        PlayItem(due, _engine.HasTrack ? Math.Max(0.5, Math.Min(_settings.FadeOutSeconds, 5)) : 0);
+        PlayAtItsTime(due);
+    }
+
+    /// <summary>The time of <paramref name="item"/> has come: the playing song fades out and it plays; the playlist goes on after it.</summary>
+    public void PlayAtItsTime(PlaylistItem item)
+    {
+        item.PlayAt = null;
+        CancelGap(raise: false);
+        item.IsPlayed = false;
+        // (nothing plays: after the songs that have played, or they would play again after it)
+        MoveItems(new[] { item }, CurrentItem != null ? NextSlot : Items.ToList().FindLastIndex(i => i.IsPlayed) + 1);
+        PlayItem(item, _engine.HasTrack ? Math.Max(0.5, Math.Min(_settings.FadeOutSeconds, 5)) : 0);
         GapChanged?.Invoke();
     }
 
@@ -690,16 +778,24 @@ public sealed class PlaylistController
     public void Previous()
     {
         var cur = _engine.Current;
-        if (cur is { IsLive: false } && cur.Position > TimeSpan.FromSeconds(3)) { _engine.Seek(TimeSpan.Zero); return; }
+        var begin = TimeSpan.FromSeconds(CurrentItem?.Sound.From ?? 0);           // (its first sound, when silence is skipped)
+        if (cur is { IsLive: false } && cur.Position > begin + TimeSpan.FromSeconds(3)) { _engine.Seek(begin); return; }
         if (CurrentItem == null) return;
         int idx = Items.IndexOf(CurrentItem);
         // (a folder row is passed over: going back into it would choose new songs)
         var before = Items.Take(Math.Max(idx, 0)).LastOrDefault(i => !i.IsFolder);
         if (before != null) PlayItem(before);
-        else _engine.Seek(TimeSpan.Zero);
+        else _engine.Seek(begin);
     }
 
     private double ManualFadeSeconds => Math.Min(_engine.CrossfadeSeconds, 2.0);
+
+    /// <summary>An ad break comes right after this song (or goes on after it): it follows straight on, whatever the settings say about loop one, silences and stopping after each song.</summary>
+    private bool AdFollows(PlaylistItem? after)
+    {
+        int i = after == null ? -1 : Items.IndexOf(after);
+        return i >= 0 && i + 1 < Items.Count && Items[i + 1] is { IsPlayed: false, IsMissing: false, IsAd: true };
+    }
 
     // ---------------------------------------------------------------- next-track selection
 
@@ -708,7 +804,7 @@ public sealed class PlaylistController
         // a scheduled song: the Scheduler says what follows it (the next scheduled song, back to the interrupted song, or stop)
         if (after?.Sched != null && ScheduledNext?.Invoke(after) is { } follow) return follow.Item;
         // loop one: the same song again (unless Next was pressed)
-        if (_settings.LoopOne && !manual && after != null && after.Sched == null && !after.IsMissing && Items.Contains(after)) return after;
+        if (_settings.LoopOne && !manual && after != null && after.Sched == null && !after.IsMissing && Items.Contains(after) && !AdFollows(after)) return after;
         // the last song of a folder that plays again after its songs: the folder again
         if (!manual && FolderAgain(after) is { } again) return again;
 
@@ -719,6 +815,7 @@ public sealed class PlaylistController
         if (_settings.RepeatPlaylist && Items.Count > 0)
         {
             // wrapped around: new pass through the list (mixed again when shuffle is on)
+            _beforeLoop ??= Items.Where(i => i.IsPlayed).ToList();
             foreach (var it in Items) { it.IsPlayed = false; it.FolderPassed = false; }
             if (_settings.ShuffleMode)
             {
@@ -759,13 +856,15 @@ public sealed class PlaylistController
         if (_engine.Next?.Tag is PlaylistItem prepared && Items.Contains(prepared)) return prepared;
         if (GapNext != null && Items.Contains(GapNext)) return GapNext;
         if (CurrentItem == null) return null;
-        if (_settings.StopAfterEach || StopAfterCurrent || CurrentItem.StopAfter) return null;
-        if (_settings.LoopOne && !CurrentItem.IsMissing) return CurrentItem;
+        bool ad = AdFollows(CurrentItem);
+        if ((_settings.StopAfterEach && !ad) || StopAfterCurrent || CurrentItem.StopAfter) return null;
+        if (_settings.LoopOne && !CurrentItem.IsMissing && !ad && CurrentItem.Sched == null) return CurrentItem;
         if (FolderAgain(CurrentItem) is { } again) return again;
         int idx = Items.IndexOf(CurrentItem);
         for (int i = idx + 1; i < Items.Count; i++)
             if (Playable(Items[i])) return Items[i];
-        return _settings.RepeatPlaylist ? Items.FirstOrDefault(Playable) : null;
+        // (an ad or a scheduled song plays once: it leaves the playlist)
+        return _settings.RepeatPlaylist ? Items.FirstOrDefault(i => Playable(i) && (CurrentItem.Sched == null || i.Sched == null)) : null;
     }
 
     /// <summary>Counts what was lined up: a song still being opened for an earlier choice is not used any more.</summary>
@@ -783,8 +882,8 @@ public sealed class PlaylistController
         if (_engine.Current != current || _engine.Next != null) return;
         int n = ++_nextN;
         // nothing follows straight on: stop after each song, stop after this one, or a silence between the songs
-        if (_settings.StopAfterEach || StopAfterCurrent || _settings.GapSeconds > 0) return;
         var after = current.Tag as PlaylistItem;
+        if (StopAfterCurrent || ((_settings.StopAfterEach || _settings.GapSeconds > 0) && !AdFollows(after))) return;
         if (after != null && (after.StopAfter || after.HasWait)) return;     // its own "stop after it" or "wait after it"
         var candidate = PickNext(after);
         if (candidate == null) return;
@@ -795,6 +894,7 @@ public sealed class PlaylistController
             TrackVoice? voice = null;
             try
             {
+                MeasureAhead(candidate, current);
                 voice = _engine.OpenVoice(candidate.Path, candidate);
                 ApplyCut(voice, candidate);
             }
@@ -825,6 +925,7 @@ public sealed class PlaylistController
         _lastEndNatural = false;
         if (GapUntil != null) CancelGap();
         var previous = CurrentItem;
+        _beforeLoop = null;
         CurrentItem = item;
         item.IsCurrent = true;
         item.IsPlayed = true;
@@ -847,6 +948,7 @@ public sealed class PlaylistController
         }
         RecalculateTimes();
         NowPlayingChanged?.Invoke(item);
+        FindSilence(voice);
     }
 
     private void OnTrackEnded(TrackVoice voice, bool natural)
@@ -876,12 +978,13 @@ public sealed class PlaylistController
     /// <summary>A song ran to its end and nothing was lined up to follow it straight on.</summary>
     private void AfterLastSong(PlaylistItem finished)
     {
-        bool stopHere = _settings.StopAfterEach || StopAfterCurrent || finished.StopAfter;
+        bool ad = AdFollows(finished);
+        bool stopHere = (_settings.StopAfterEach && !ad) || StopAfterCurrent || finished.StopAfter;
         bool more = HasNextAfter(finished);
         var next = stopHere || !more ? null : PickNext(finished);
         if (finished.StopAfter)
             Notice?.Invoke(finished.FromFolder is { } sf && OptionsOf(sf).Then == "stop"
-                ? $"The songs of the folder “{sf.Title}” have played — the music stopped, as set. Press Play for the next one."
+                ? $"The songs of the {sf.FolderCalled} have played — the music stopped, as set. Press Play for the next one."
                 : $"The music stopped after “{finished.Title}”, as set — press Play for the next song.");
         // the music stops after a folder's songs: they leave the list
         if (finished.FromFolder is { } ff && (stopHere || next == null)) DropFolderGroup(ff, finished.FolderGroup);
@@ -904,7 +1007,7 @@ public sealed class PlaylistController
         }
         else if (next != null)
         {
-            if (_settings.GapSeconds > 0) StartGap(next, DateTime.Now.AddSeconds(Math.Max(0.5, _settings.GapSeconds)));
+            if (_settings.GapSeconds > 0 && !ad) StartGap(next, DateTime.Now.AddSeconds(Math.Max(0.5, _settings.GapSeconds)));
             else PlayItem(next);                         // (it was not ready in time: start it now)
         }
         else if (!more && _settings.ClearAtEnd && Items.Count > 0)
@@ -978,9 +1081,10 @@ public sealed class PlaylistController
     // ---------------------------------------------------------------- timing
 
     /// <summary>Re-estimate when each upcoming track will start (assuming nothing is interrupted).</summary>
-    public void RecalculateTimes()
+    public void RecalculateTimes() => RecalculateTimes(DateTime.Now);
+
+    private void RecalculateTimes(DateTime now)
     {
-        var now = DateTime.Now;
         DateTime? cursor;
         int start;
         var cur = _engine.Current;
@@ -1019,7 +1123,9 @@ public sealed class PlaylistController
     /// <summary>When the song after <paramref name="item"/> starts, if <paramref name="item"/> ends at <paramref name="end"/> (null: unknown, it stops).</summary>
     private DateTime? StartAfter(PlaylistItem item, DateTime end, DateTime now)
     {
-        if (item.StopAfter || _settings.StopAfterEach) return null;
+        if (item.StopAfter) return null;
+        if (item.IsAd || AdFollows(item)) return end;                       // (ads are never mixed into the song before or after them)
+        if (_settings.StopAfterEach) return null;
         if (item.HasWait)
         {
             if (item.WaitSeconds > 0) return end.AddSeconds(item.WaitSeconds);
@@ -1060,14 +1166,14 @@ public sealed class PlaylistController
         if (CurrentItem is { } cur && _engine.Current is { } voice)
         {
             if (CurrentEnds(now) is not { } end) return list;
-            var played = voice.Position - TimeSpan.FromSeconds(cur.StartSeconds);
+            var played = voice.Position - TimeSpan.FromSeconds(cur.PlayFrom);
             if (played < TimeSpan.Zero) played = voice.Position;
             list.Add((now - played, end, cur));
             first = Items.IndexOf(cur) + 1;
         }
         else if (GapUntil == null) return list;
 
-        RecalculateTimes();
+        RecalculateTimes(now);
         for (int i = Math.Max(0, first); i < Items.Count; i++)
         {
             var it = Items[i];
@@ -1077,7 +1183,7 @@ public sealed class PlaylistController
         return list;
     }
 
-    public TimeSpan TotalDuration => TimeSpan.FromSeconds(Items.Sum(i => i.Duration.TotalSeconds));
+    public TimeSpan TotalDuration => TimeSpan.FromSeconds(Items.Sum(i => i.ListLength.TotalSeconds));
 
     // ---------------------------------------------------------------- helpers
 

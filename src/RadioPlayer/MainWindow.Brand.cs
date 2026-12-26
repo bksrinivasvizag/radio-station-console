@@ -16,7 +16,11 @@ namespace RadioPlayer;
 /// </summary>
 public partial class MainWindow
 {
-    private void InitBrand() => RefreshStationBrand();
+    private void InitBrand()
+    {
+        InitLogoSize();
+        RefreshStationBrand();
+    }
 
     /// <summary>The logo as a picture that leaves its file free (it can be replaced at once), or null.</summary>
     private static BitmapImage? LoadStationLogo()
@@ -67,6 +71,8 @@ public partial class MainWindow
         StationLogoPreview.Source = logo;
         StationLogoNone.Visibility = hasLogo ? Visibility.Collapsed : Visibility.Visible;
         StationLogoRemoveButton.IsEnabled = hasLogo;
+        var (picWidth, picHeight) = logo != null ? (logo.PixelWidth, logo.PixelHeight) : (0, 0);
+        NewLogoBox(picWidth, picHeight);
     }
 
     private void StationLogoChoose_Click(object sender, RoutedEventArgs e)

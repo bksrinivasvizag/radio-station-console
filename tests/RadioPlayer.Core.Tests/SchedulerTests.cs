@@ -202,36 +202,36 @@ public class SchedulerTests
     public void A_folder_in_turn_plays_every_song_once_before_a_new_round()
     {
         var files = new List<string> { "1.mp3", "2.mp3", "sub/3.mp3", "4.mp3", "5.mp3" };
-        var ev = new ScheduledEvent { Source = ScheduleSource.Folder, Folder = @"C:\music", PerRun = 2 };
+        var turn = new FolderTurn { PerRun = 2 };
         var rand = new Random(7);
         var played = new List<string>();
         for (int time = 0; time < 3; time++)
         {
-            var pool = ScheduleRotation.Refresh(ev, files, new Dictionary<string, double>(), rand);
-            var picks = ev.Rot!.Next.ToList();
+            var pool = ScheduleRotation.Refresh(turn, files, new Dictionary<string, double>(), rand);
+            var picks = turn.Rot!.Next.ToList();
             Assert.Equal(2, picks.Count);
             played.AddRange(picks);
-            ScheduleRotation.Advance(pool, ev.Rot, picks);
-            ev.Rot.Next = ScheduleRotation.Pick(pool, ev.Rot, ScheduleRotation.Limit.Of(ev, ev.Rot.Len), ev.Order, rand);
+            ScheduleRotation.Advance(pool, turn.Rot, picks);
+            turn.Rot.Next = ScheduleRotation.Pick(pool, turn.Rot, ScheduleRotation.Limit.Of(turn, turn.Rot.Len), turn.Order, rand);
         }
         Assert.Equal(5, played.Take(5).Distinct().Count());            // all five before any song again
-        Assert.Equal(2, ev.Rot!.Round);
+        Assert.Equal(2, turn.Rot!.Round);
     }
 
     [Fact]
     public void By_name_goes_on_from_where_it_stopped()
     {
         var files = new List<string> { "1.mp3", "2.mp3", "3.mp3", "4.mp3", "5.mp3" };
-        var ev = new ScheduledEvent { Source = ScheduleSource.Folder, Folder = @"C:\music", PerRun = 2, Order = "name" };
+        var turn = new FolderTurn { PerRun = 2, Order = "name" };
         var rand = new Random(1);
         var times = new List<string>();
         for (int time = 0; time < 3; time++)
         {
-            var pool = ScheduleRotation.Refresh(ev, files, new Dictionary<string, double>(), rand);
-            var picks = ev.Rot!.Next.ToList();
+            var pool = ScheduleRotation.Refresh(turn, files, new Dictionary<string, double>(), rand);
+            var picks = turn.Rot!.Next.ToList();
             times.Add(string.Join(",", picks));
-            ScheduleRotation.Advance(pool, ev.Rot, picks);
-            ev.Rot.Next = new();
+            ScheduleRotation.Advance(pool, turn.Rot, picks);
+            turn.Rot.Next = new();
         }
         Assert.Equal(new[] { "1.mp3,2.mp3", "3.mp3,4.mp3", "5.mp3,1.mp3" }, times);
     }
@@ -241,25 +241,25 @@ public class SchedulerTests
     {
         var files = new List<string> { "a.mp3", "b.mp3", "c.mp3", "long.mp3" };
         var len = new Dictionary<string, double> { ["a.mp3"] = 120, ["b.mp3"] = 150, ["c.mp3"] = 200, ["long.mp3"] = 900 };
-        var ev = new ScheduledEvent { Source = ScheduleSource.Folder, Folder = @"C:\music", Limit = "time", Minutes = 5 };
-        ScheduleRotation.Refresh(ev, files, len, new Random(3));
-        Assert.Equal(1, ev.Rot!.Long);
-        Assert.Equal(3, ev.Rot.Total);
-        Assert.True(ev.Rot.Next.Sum(f => len[f]) <= 300);
-        Assert.DoesNotContain("long.mp3", ev.Rot.Next);
+        var turn = new FolderTurn { Limit = "time", Minutes = 5 };
+        ScheduleRotation.Refresh(turn, files, len, new Random(3));
+        Assert.Equal(1, turn.Rot!.Long);
+        Assert.Equal(3, turn.Rot.Total);
+        Assert.True(turn.Rot.Next.Sum(f => len[f]) <= 300);
+        Assert.DoesNotContain("long.mp3", turn.Rot.Next);
     }
 
     [Fact]
     public void Swap_puts_another_song_in_its_place()
     {
         var pool = new List<string> { "a", "b", "c", "d" };
-        var ev = new ScheduledEvent { Source = ScheduleSource.Folder, Folder = @"C:\music", PerRun = 2, Rot = new ScheduleRot { Next = new() { "a", "b" } } };
-        var put = ScheduleRotation.Swap(ev, pool, "a", new Random(2));
+        var turn = new FolderTurn { PerRun = 2, Rot = new ScheduleRot { Next = new() { "a", "b" } } };
+        var put = ScheduleRotation.Swap(turn, pool, "a", new Random(2));
         var x = Assert.Single(put);
         Assert.NotEqual("a", x);
         Assert.NotEqual("b", x);
-        Assert.Equal(2, ev.Rot!.Next.Count);
-        Assert.Contains("b", ev.Rot.Next);
+        Assert.Equal(2, turn.Rot!.Next.Count);
+        Assert.Contains("b", turn.Rot.Next);
     }
 
     [Fact]
@@ -270,25 +270,26 @@ public class SchedulerTests
         Directory.CreateDirectory(folder);
         foreach (var n in new[] { "1.mp3", "2.mp3", "3.mp3", "4.mp3" }) File.WriteAllBytes(Path.Combine(folder, n), new byte[16]);
         var svc = Service(dir);
-        var ev = new ScheduledEvent { Name = "Bhajans", Source = ScheduleSource.Folder, Folder = folder, PerRun = 2, Times = { new ScheduleTime { At = TimeSpan.FromHours(9) } } };
+        var ev = new ScheduledEvent { Name = "Bhajans", Songs = { new ScheduleSong { Path = folder, Turn = new FolderTurn { PerRun = 2 } } }, Times = { new ScheduleTime { At = TimeSpan.FromHours(9) } } };
+        var turn = ev.Songs[0].Turn!;
         svc.Events.Add(ev);
         var songs = await svc.ResolveAsync(svc.Tick(Monday9).Single());
         Assert.Equal(2, songs!.Count);
-        Assert.Equal(2, ev.Rot!.Played.Count);
-        Assert.Equal(2, ev.Rot.Next.Count);
-        Assert.Empty(ev.Rot.Next.Intersect(ev.Rot.Played));
+        Assert.Equal(2, turn.Rot!.Played.Count);
+        Assert.Equal(2, turn.Rot.Next.Count);
+        Assert.Empty(turn.Rot.Next.Intersect(turn.Rot.Played));
 
         ScheduleFire? tried = null;
         svc.Due += f => tried = f;
         svc.RunNow(ev);
         Assert.False(tried!.Counted);
         await svc.ResolveAsync(tried);
-        Assert.Equal(2, ev.Rot.Played.Count);                           // (not counted)
+        Assert.Equal(2, turn.Rot.Played.Count);                           // (not counted)
 
         // a song that didn't play is not counted any more: it comes another time
-        var rel = ev.Rot.Played[0];
-        svc.ReportSong(ev, "09:00", "x", SongOutcome.Skipped, "test", null, null, 0, 0, rel, counted: true);
-        Assert.DoesNotContain(rel, ev.Rot.Played);
+        var rel = turn.Rot.Played[0];
+        svc.ReportSong(ev, "09:00", "x", SongOutcome.Skipped, "test", null, null, 0, 0, SchedulePlan.FullPath(ev.Songs[0], rel), counted: true);
+        Assert.DoesNotContain(rel, turn.Rot.Played);
         Assert.Contains("round 1", File.ReadAllText(svc.Log.CurrentFile));
     }
 

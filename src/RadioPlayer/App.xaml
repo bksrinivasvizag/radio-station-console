@@ -500,12 +500,31 @@
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="0"/>
         </Style>
+        <!-- the Auto program in a tab of a box: its pages' names go on in a second row, and leave room for two buttons in the corner -->
+        <Style x:Key="WrapTabs" TargetType="TabControl" BasedOn="{StaticResource {x:Type TabControl}}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabControl">
+                        <Grid KeyboardNavigation.TabNavigation="Local">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <WrapPanel IsItemsHost="True" Margin="0,0,64,0" KeyboardNavigation.TabIndex="1"/>
+                            <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent"
+                                              KeyboardNavigation.TabIndex="2" KeyboardNavigation.DirectionalNavigation="Contained"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="TabItem">
             <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+            <Setter Property="Padding" Value="16,9"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="bd" Padding="16,9" Margin="0,0,2,0" Background="Transparent"
+                        <Border x:Name="bd" Padding="{TemplateBinding Padding}" Margin="0,0,2,0" Background="Transparent"
                                 BorderThickness="0,0,0,2" BorderBrush="Transparent" Cursor="Hand">
                             <ContentPresenter ContentSource="Header" TextElement.Foreground="{TemplateBinding Foreground}"
                                               TextElement.FontWeight="SemiBold"/>
@@ -647,7 +666,7 @@
         </Style>
 
         <!-- right-click and ⋯ menus: our own look in every theme (the Windows one draws white bars in a dark theme).
-             The app has no menu bar and no submenus, so the MenuItem template only covers plain items. -->
+             The app has no menu bar; a submenu opens to the right. -->
         <Style TargetType="ContextMenu">
             <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
@@ -678,12 +697,14 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="MenuItem">
+                        <Grid>
                         <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="24"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <ContentPresenter ContentSource="Icon" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -694,9 +715,25 @@
                                                   VerticalAlignment="Center" Margin="4,0,0,0"/>
                                 <TextBlock x:Name="Gesture" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="18,0,0,0"
                                            Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                <Path x:Name="Chevron" Grid.Column="3" Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.4"
+                                      Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </Grid>
                         </Border>
+                        <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-4" AllowsTransparency="True" Focusable="False"
+                               IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                            <Border Margin="0,0,10,10" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="4" MinWidth="170">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.35" Direction="300"/>
+                                </Border.Effect>
+                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                            </Border>
+                        </Popup>
+                        </Grid>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="HasItems" Value="True">
+                                <Setter TargetName="Chevron" Property="Visibility" Value="Visible"/>
+                            </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
                             </Trigger>

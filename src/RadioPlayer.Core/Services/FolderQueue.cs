@@ -26,6 +26,8 @@ public sealed class FolderQueue
         public int Round { get; set; } = 1;
         public Dictionary<string, double> Len { get; set; } = new();
         public long At { get; set; }
+
+        public Rot Copy() => new() { Played = new(Played), Last = new(Last), Seen = new(Seen), Round = Round, Len = new(Len), At = At };
     }
 
     private const int Keep = 300, MaxFiles = 20000, SubDepth = 6;
@@ -48,7 +50,9 @@ public sealed class FolderQueue
         return _store ??= new Dictionary<string, Rot>();
     }
 
-    private static string Key(string folder, FolderEntryOptions o) => $"{folder.TrimEnd('\\', '/').ToLowerInvariant()}|{(o.Sub ? "sub" : "top")}";
+    private static string Key(string folder, FolderEntryOptions o)
+        => CategorySource.Parse(folder) is { } c ? $"{CategorySource.Prefix}{c.Id}"            // (its round goes on when it gets another name)
+                                                 : $"{folder.TrimEnd('\\', '/').ToLowerInvariant()}|{(o.Sub ? "sub" : "top")}";
 
     private Rot GetRot(string key) => Store().TryGetValue(key, out var r) ? r : new Rot();
 
@@ -71,9 +75,19 @@ public sealed class FolderQueue
 
     // ---------------------------------------------------------------- reading the folder
 
-    /// <summary>The songs of the folder (paths relative to it, with "/"), by the song's own name (1, 2, 3…) then by subfolder. Null: it cannot be read.</summary>
+    /// <summary>
+    /// The songs of the folder (paths relative to it, with "/"), by the song's own name (1, 2, 3…) then by subfolder. Null: it cannot be read.
+    /// A category of the database (<see cref="CategorySource"/>) gives whole paths: put together with the "folder", they stay as they are.
+    /// </summary>
     public static List<string>? Scan(string folder, bool sub)
     {
+        if (CategorySource.Is(folder))
+        {
+            IReadOnlyList<string>? songs;
+            try { songs = CategorySource.Songs?.Invoke(folder); } catch { return null; }
+            return songs?.Select(p => p.Replace(Path.DirectorySeparatorChar, '/'))
+                         .OrderBy(r => r[(r.LastIndexOf('/') + 1)..], NaturalComparer.Instance).ThenBy(r => r, NaturalComparer.Instance).ToList();
+        }
         if (!Directory.Exists(folder)) return null;
         var outList = new List<string>();
         try { Walk(folder, "", 0); }
@@ -101,19 +115,19 @@ public sealed class FolderQueue
 
     // ---------------------------------------------------------------- picking
 
-    /// <summary>The songs to play now (counted at once as played).</summary>
-    public PickResult Pick(string folder, FolderEntryOptions options)
+    /// <summary>The songs to play now (counted at once as played; <paramref name="count"/> false: only to try it, nothing is counted).</summary>
+    public PickResult Pick(string folder, FolderEntryOptions options, bool count = true)
     {
         var o = options.Clean();
-        string name = Path.GetFileName(folder.TrimEnd('\\', '/'));
+        string name = CategorySource.NameOf(folder), what = CategorySource.Word(folder);
         var files = Scan(folder, o.Sub);
-        if (files == null) return PickResult.Fail($"The folder “{name}” can’t be read now");
-        if (files.Count == 0) return PickResult.Fail($"No songs in the folder “{name}”");
+        if (files == null) return PickResult.Fail(what == "folder" ? $"The folder “{name}” can’t be read now" : $"The category “{name}” is not in the database");
+        if (files.Count == 0) return PickResult.Fail($"No songs in the {what} “{name}”");
 
         lock (_sync)
         {
             var key = Key(folder, o);
-            var rot = GetRot(key);
+            var rot = count ? GetRot(key) : GetRot(key).Copy();
             var have = files.ToHashSet(StringComparer.Ordinal);
 
             // lengths (only for "as many as fit in a time"): measured once, kept with the round
@@ -187,7 +201,7 @@ public sealed class FolderQueue
             }
             rot.Len = raw;
             rot.Seen = files;
-            SetRot(key, rot);
+            if (count) SetRot(key, rot);
             return new PickResult(true, "", false, picks.Select(f => Full(folder, f)).ToList(), rot.Played.Count, pool.Count, rot.Round, tooLong,
                                   Math.Round(picks.Sum(f => len.GetValueOrDefault(f))));
         }
@@ -198,7 +212,7 @@ public sealed class FolderQueue
     {
         var o = options.Clean();
         var files = Scan(folder, o.Sub);
-        if (files == null) return new InfoResult(false, "can’t be read now", 0, 0, 1, false);
+        if (files == null) return new InfoResult(false, CategorySource.Is(folder) ? "is not in the database" : "can’t be read now", 0, 0, 1, false);
         lock (_sync)
         {
             var rot = GetRot(Key(folder, o));

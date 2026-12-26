@@ -119,6 +119,8 @@ public sealed class Recorder : IDisposable
         IAudioCapture cap;
         if (source == RecordingOptions.PlayerSource)
             cap = new PlayerTapCapture(_player() ?? throw new AudioDeviceUnavailableException("The player is not ready yet."));
+        else if (RecordingOptions.IsOutput(source))
+            cap = RecordingBackend.Current.OpenOutput(source.Length > RecordingOptions.OutputPrefix.Length ? source[RecordingOptions.OutputPrefix.Length..] : null);
         else
             cap = RecordingBackend.Current.OpenInput(string.IsNullOrEmpty(source) ? null : source);
         cap.Samples += OnSamples;
@@ -154,13 +156,14 @@ public sealed class Recorder : IDisposable
 
     private void OnInputStopped(IAudioCapture cap, Exception? ex)
     {
-        bool was;
+        bool was, card;
         lock (_sync)
         {
             if (_capture != cap) return;
             was = _on;
+            card = RecordingOptions.IsOutput(_source);
         }
-        string why = "The sound input went away" + (ex != null && !string.IsNullOrWhiteSpace(ex.Message) ? $" ({ex.Message.Trim()})" : "");
+        string why = (card ? "The sound card went away" : "The sound input went away") + (ex != null && !string.IsNullOrWhiteSpace(ex.Message) ? $" ({ex.Message.Trim()})" : "");
         if (!was) { Close(); return; }
         _ = Task.Run(async () =>
         {
@@ -228,7 +231,7 @@ public sealed class Recorder : IDisposable
     private static (Job? Job, string? Error) MakeJob(string baseName, RecordingOptions o, int inRate, int part)
     {
         string format = RecordingOptions.Formats.Contains(o.Format) ? o.Format : "mp3";
-        // a format this computer cannot write (MP3 on a Mac: macOS has no MP3 encoder) falls back to FLAC, else WAV
+        // a format this computer cannot write falls back to FLAC, else WAV
         if (format != "wav" && !RecordingBackend.Current.CanEncode(format))
             format = RecordingBackend.Current.CanEncode("flac") ? "flac" : "wav";
         // MP3 can only be written at 32, 44.1 or 48 kHz: an input at another rate is converted to 48 kHz

@@ -46,6 +46,26 @@ public interface IRecordingBackend
     /// <summary>Opens an input (null or empty: the default one). Throws <see cref="AudioDeviceUnavailableException"/> with a reason the user can act on.</summary>
     IAudioCapture OpenInput(string? deviceId);
 
+    // ---- what a sound card plays (all of it, from every program), where the system can hand that over
+
+    /// <summary>What the first entry of the list of sound cards is called, e.g. "Windows default sound card"; "" when this computer can't record what a card plays.</summary>
+    string DefaultOutputName => "";
+
+    /// <summary>The name of the sound card the default entry means now, or null (it means no single card, or there is none).</summary>
+    string? DefaultOutputDevice() => null;
+
+    /// <summary>The sound cards whose sound can be recorded. Not the default entry.</summary>
+    IReadOnlyList<AudioDevice> GetOutputDevices() => Array.Empty<AudioDevice>();
+
+    /// <summary>Opens what a sound card plays (null or empty: the default entry). Throws like <see cref="OpenInput"/>.</summary>
+    IAudioCapture OpenOutput(string? deviceId) => throw new AudioDeviceUnavailableException("This computer can't record what a sound card plays");
+
+    /// <summary>What the user must allow so that a sound card can be recorded, in words; "" when nothing.</summary>
+    string OutputPermission => "";
+
+    /// <summary>Lets the system ask its question about that now, while someone is at the computer (not first when a planned recording starts).</summary>
+    void AskForOutput() { }
+
     /// <summary>Can this computer write that format ("mp3", "flac"; "wav" is always possible)?</summary>
     bool CanEncode(string format);
 

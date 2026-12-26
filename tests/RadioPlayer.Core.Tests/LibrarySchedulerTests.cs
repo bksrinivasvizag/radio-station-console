@@ -233,7 +233,8 @@ public class AutoSchedulerTests
         Assert.Equal(6, log.Entries.Select(e => e.Path).Distinct().Count());
         Assert.All(log.Entries, e => Assert.Equal("Gold", e.Category));
         Assert.DoesNotContain(log.Problems, p => p.Contains("relax"));
-        Assert.Contains(log.Problems, p => p.StartsWith("11:00 has no clock"));   // hours without a clock are reported
+        Assert.Empty(log.Problems);                                               // (hours without a clock are left empty on purpose)
+        Assert.Equal("11:00 to 24:00  no clock", log.Creation[^1]);
     }
 
     [Fact]
@@ -476,7 +477,7 @@ public class ProgramDataTests
     {
         var pd = new ProgramData();
         var clock = new Clock();
-        Assert.Contains("The clock has no slots.", pd.Validate(clock, _ => ""));
+        Assert.Contains("The clock has no lines.", pd.Validate(clock, _ => ""));
 
         clock.Slots.Add(new ClockSlot { Type = SlotType.FromArtist });
         clock.Slots.Add(new ClockSlot { Type = SlotType.SpecificTrack, Path = @"C:\nope.mp3" });
@@ -524,6 +525,24 @@ public class ProgramDataTests
         Assert.Equal(2, logs.Dates().Count);
         Assert.Equal(1, logs.CleanUp(Fx.Mon.AddDays(-1)));
         Assert.False(logs.Exists(Fx.Mon.AddDays(-5)));
+    }
+
+    [Fact]
+    public void DayLog_Written_TellsWhenALogWasMadeAgain()
+    {
+        using var dir = new TempDir();
+        var logs = new DayLogStore(dir.File("logs"));
+        Assert.Null(logs.Written(Fx.Mon));
+
+        logs.Save(new DayLog { Date = Fx.Mon });
+        var file = Assert.Single(Directory.GetFiles(dir.File("logs")));
+        File.SetLastWriteTimeUtc(file, new DateTime(2026, 1, 5, 6, 0, 0, DateTimeKind.Utc));
+        var first = logs.Written(Fx.Mon);
+        Assert.Equal(new DateTime(2026, 1, 5, 6, 0, 0, DateTimeKind.Utc), first);
+
+        logs.Save(new DayLog { Date = Fx.Mon });
+        Assert.True(logs.Written(Fx.Mon) > first);
+        Assert.Null(logs.Written(Fx.Mon.AddDays(1)));
     }
 }
 

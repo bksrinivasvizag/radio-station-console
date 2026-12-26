@@ -733,21 +733,25 @@
 
         <!-- ===================================================== TOP STRIP: clock, last track, on air, coming up next -->
         <!-- (the cards can be made wider or narrower by dragging the gaps, and the strip taller by dragging under it: MainWindow.TopStrip.cs) -->
-        <DockPanel Grid.Row="0" Margin="12,10,12,0" VerticalAlignment="Top">
+        <DockPanel x:Name="TopDock" Grid.Row="0" Margin="12,10,12,0" VerticalAlignment="Top">
         <!-- the station's logo and name (Settings › Station & look) at the left of the strip: shown when there is a logo or a name -->
         <Border x:Name="StationSlot" DockPanel.Dock="Left" c:Vis.Option="Station|Logo and name (top left)">
-            <Border x:Name="StationCard" Style="{StaticResource Card}" Margin="0,0,10,0" Padding="10,8" MinWidth="90" MaxWidth="240"
-                    Height="{Binding ActualHeight, ElementName=TopStrip}">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <Image x:Name="StationLogoImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="StationNameText" Grid.Row="1" FontWeight="Bold" FontSize="13" TextAlignment="Center" HorizontalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
-                </Grid>
-            </Border>
+            <Grid>
+                <Border x:Name="StationCard" Style="{StaticResource Card}" Margin="0,0,10,0" Padding="10,8" MinWidth="90" MaxWidth="240"
+                        Height="{Binding ActualHeight, ElementName=TopStrip}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Image x:Name="StationLogoImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="StationNameText" Grid.Row="1" FontWeight="Bold" FontSize="13" TextAlignment="Center" HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                    </Grid>
+                </Border>
+                <!-- the line at the right of the logo: drag it to resize the logo (MainWindow.LogoSize.cs) -->
+                <Thumb x:Name="StationLogoGrip" Width="10" HorizontalAlignment="Right" Style="{StaticResource StripGrip}"/>
+            </Grid>
         </Border>
         <Grid x:Name="TopStrip" Height="118">
             <Grid.ColumnDefinitions>
@@ -919,9 +923,23 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-                <Button x:Name="AutoButton" Grid.Row="1" Content="AUTO" MaxHeight="46" Margin="0,0,0,8" VerticalAlignment="Stretch" FontWeight="Bold" Click="Auto_Click"
-                        ToolTip="Auto mode: the player follows the day log made from your clocks"
-                        c:Vis.Option="Transport|Auto mode button"/>
+                <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                    <!-- the recorders 1, 2, 3 (MainWindow.Recorders.cs): a number is red while that one records -->
+                    <Button x:Name="RackBtn" DockPanel.Dock="Right" Width="60" Padding="0" MaxHeight="46" Margin="6,0,0,0" VerticalAlignment="Stretch" Click="Rack_Click"
+                            c:Vis.Option="Top bar|Recorders 1, 2, 3 button">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="REC" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" HorizontalAlignment="Center" Margin="0,0,0,1"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Border x:Name="Rack1" Width="16" Height="17" CornerRadius="4"><TextBlock x:Name="Rack1Text" Text="1" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                                <Border x:Name="Rack2" Width="16" Height="17" CornerRadius="4" Margin="1,0"><TextBlock x:Name="Rack2Text" Text="2" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                                <Border x:Name="Rack3" Width="16" Height="17" CornerRadius="4"><TextBlock x:Name="Rack3Text" Text="3" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="AutoButton" Content="AUTO" MaxHeight="46" VerticalAlignment="Stretch" FontWeight="Bold" Click="Auto_Click"
+                            ToolTip="Auto mode: the player follows the day log made from your clocks"
+                            c:Vis.Option="Transport|Auto mode button"/>
+                </DockPanel>
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="RemoteButton" Style="{StaticResource IconButton}" Click="RemoteButton_Click" Margin="0,0,4,0"
                             ToolTip="Phone remote control" c:Vis.Option="Top bar|Remote control button">
@@ -938,7 +956,7 @@
                     <Button x:Name="SettingsButton" Click="Settings_Click" Padding="10,0" Height="32" ToolTip="Settings (Ctrl+,)"
                             BorderBrush="{DynamicResource AccentBrush}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <c:Icon Kind="gear" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <TextBlock Text="Settings" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
@@ -1027,9 +1045,17 @@
                                        Margin="4,0,8,0" Visibility="Collapsed"/>
                             <StackPanel x:Name="PlaylistTitleRow" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="4,0,4,0">
                                 <TextBlock Text="ON-AIR PLAYLIST" Style="{StaticResource SectionTitle}"/>
-                                <Border Style="{StaticResource Chip}" Margin="-3,1,0,0" CornerRadius="9" HorizontalAlignment="Left">
-                                    <TextBlock x:Name="PlaylistSummary" Style="{StaticResource ChipText}" Text="empty"/>
-                                </Border>
+                                <StackPanel Orientation="Horizontal" Margin="-3,1,0,0">
+                                    <Border x:Name="PlaylistSummaryChip" Style="{StaticResource Chip}" Margin="0" CornerRadius="9">
+                                        <TextBlock x:Name="PlaylistSummary" Style="{StaticResource ChipText}" Text="empty"/>
+                                    </Border>
+                                    <!-- what the playing song is from: "Clock: Hindi Fillers", "Schedule: News" (MainWindow.Strip.cs) -->
+                                    <Border c:Vis.Option="Playlist|Clock or schedule on air now">
+                                        <Border x:Name="PlaylistOriginChip" Style="{StaticResource Chip}" Margin="4,0,0,0" CornerRadius="9" Visibility="Collapsed">
+                                            <TextBlock x:Name="PlaylistOriginText" Style="{StaticResource ChipText}" MaxWidth="190" TextTrimming="CharacterEllipsis"/>
+                                        </Border>
+                                    </Border>
+                                </StackPanel>
                             </StackPanel>
                             <WrapPanel x:Name="PlaylistToolbar" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <Button x:Name="PlaylistUndo" Content="Undo" Visibility="Collapsed" Click="PlaylistUndo_Click" Padding="10,3" Margin="0,0,6,0"
@@ -1041,6 +1067,9 @@
                                 </Button>
                                 <Button Style="{StaticResource IconButton}" Width="24" Height="28" Click="AddFolder_Click" ToolTip="Add a folder…" c:Vis.Option="Playlist|Add folder button">
                                     <TextBlock Text="&#xE8F4;" FontFamily="{StaticResource IconFont}"/>
+                                </Button>
+                                <Button Style="{StaticResource IconButton}" Width="24" Height="28" Click="AddFromDatabase_Click" ToolTip="Add from the database: categories that play some songs in turn…" c:Vis.Option="Playlist|Add from the database button">
+                                    <c:Icon Kind="database" Width="15" Height="15"/>
                                 </Button>
                                 <Button Style="{StaticResource IconButton}" Width="24" Height="28" Click="MoveUp_Click" ToolTip="Move the selected track up" c:Vis.Option="Playlist|Move up button">
                                     <TextBlock Text="&#xE70E;" FontFamily="{StaticResource IconFont}"/>
@@ -1198,7 +1227,7 @@
                                 <DataGridTextColumn Header="Title" Width="2*" MinWidth="160" Binding="{Binding Title}"/>
                                 <DataGridTextColumn Header="Artist" Width="1.3*" MinWidth="110" Binding="{Binding Artist}"/>
                                 <DataGridTextColumn Header="Album" Width="1*" MinWidth="110" Binding="{Binding Album}"/>
-                                <DataGridTextColumn Header="Length" Width="66" Binding="{Binding Duration, Converter={StaticResource Dur}}">
+                                <DataGridTextColumn Header="Length" Width="66" Binding="{Binding ListLength, Converter={StaticResource Dur}}">
                                     <DataGridTextColumn.ElementStyle>
                                         <Style TargetType="TextBlock">
                                             <Setter Property="TextAlignment" Value="Right"/>
@@ -1849,6 +1878,13 @@
                     <Button Content="Delete" Style="{StaticResource SmallButton}" Click="ScheduleDelete_Click" Margin="0,0,6,6" c:Vis.Option="Scheduler|Delete button"/>
                     <Button Content="Play now" Style="{StaticResource SmallButton}" Click="ScheduleRun_Click" Margin="0,0,6,6" c:Vis.Option="Scheduler|Play now button"
                             ToolTip="Play the selected schedule now, to try it (a folder's songs are not counted)"/>
+                    <Button Style="{StaticResource SmallButton}" Click="SchedCalendar_Click" Margin="0,0,6,6"
+                            ToolTip="The schedules on a calendar: a week with its hours, or a month with the times of each day" c:Vis.Option="Scheduler|Calendar button">
+                        <StackPanel Orientation="Horizontal">
+                            <c:Icon Kind="calendar" Width="13" Height="13" VerticalAlignment="Center"/>
+                            <TextBlock Text="Calendar…" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Button>
                     <Button Style="{StaticResource SmallButton}" Click="SchedHistory_Click" Margin="0,0,6,6"
                             ToolTip="The schedule log: what each schedule played, when, and what was skipped" c:Vis.Option="Scheduler|History button">
                         <StackPanel Orientation="Horizontal">
@@ -1902,6 +1938,94 @@
                 </Grid>
             </Grid>
 
+            <!-- ===== Ads: commercial spots (MainWindow.Ads.cs) ===== -->
+            <Grid x:Name="AdsPanel" Margin="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <DockPanel Margin="2,0,0,6">
+                    <StackPanel x:Name="AdsHead" DockPanel.Dock="Left" Orientation="Horizontal">
+                        <TextBlock Text="ADS" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                        <Border Style="{StaticResource Chip}" Margin="8,0,0,0" CornerRadius="9" VerticalAlignment="Center">
+                            <TextBlock x:Name="AdsCount" Style="{StaticResource ChipText}"/>
+                        </Border>
+                    </StackPanel>
+                    <CheckBox x:Name="AdsOnCheck" DockPanel.Dock="Right" Content="On" VerticalAlignment="Center" Margin="8,0,0,0" Click="AdsOn_Click"
+                              ToolTip="Ads on or off. Off: no ad plays until it is on again" c:Vis.Option="Ads|Ads on / off"/>
+                    <ComboBox x:Name="AdsShow" DockPanel.Dock="Right" Width="96" Margin="6,0,0,0" ToolTip="Which ads the list shows" c:Vis.Option="Ads|Which ads (All, On now, Ended…)"/>
+                    <DockPanel Margin="8,0,0,0" c:Vis.Option="Ads|Search box">
+                        <c:Icon x:Name="AdsFindIcon" DockPanel.Dock="Left" Kind="search" Width="15" Height="15" Foreground="{DynamicResource MutedBrush}" Margin="2,0,6,0" VerticalAlignment="Center"/>
+                        <Grid x:Name="AdsFindHost">
+                            <TextBox x:Name="AdsFind" MinHeight="24" VerticalContentAlignment="Center" ToolTip="Type part of a title, a company, an order number…"/>
+                        </Grid>
+                    </DockPanel>
+                </DockPanel>
+                <WrapPanel Grid.Row="1">
+                    <Button Content="New ad…" Style="{StaticResource PrimaryButton}" Click="AdNew_Click" Margin="0,0,4,6" Padding="9,5" c:Vis.Option="Ads|New ad button"/>
+                    <Button Content="Today's breaks" Style="{StaticResource SmallButton}" Click="AdBreaks_Click" Margin="0,0,4,6" Padding="8,4" c:Vis.Option="Ads|Today's breaks button"
+                            ToolTip="What played, what was missed and what is to come today: skip a break or play it now"/>
+                    <Button Content="Report…" Style="{StaticResource SmallButton}" Click="AdReport_Click" Margin="0,0,2,6" Padding="8,4" c:Vis.Option="Ads|Report button"
+                            ToolTip="What was really broadcast, for the company or for the station: to print, as a PDF or for Excel"/>
+                    <Button Style="{StaticResource BkIcon}" Width="28" Height="28" Click="AdCompanies_Click" Margin="0,0,2,6" c:Vis.Option="Ads|Companies button"
+                            ToolTip="Companies: advertisers and agencies with phone, e-mail and address">
+                        <c:Icon Kind="people" Width="16" Height="16"/>
+                    </Button>
+                    <Button Style="{StaticResource BkIcon}" Width="28" Height="28" Click="AdSettings_Click" Margin="0,0,0,6" c:Vis.Option="Ads|Settings button"
+                            ToolTip="Ads settings: how a break comes in, its jingles, misses, the fields">
+                        <c:Icon Kind="gear" Width="15" Height="15"/>
+                    </Button>
+                </WrapPanel>
+                <StackPanel Grid.Row="2" Margin="2,2,0,8">
+                    <DockPanel c:Vis.Option="Ads|Next break">
+                        <c:Icon x:Name="AdsNextIcon" DockPanel.Dock="Left" Kind="clock" Width="13" Height="13" VerticalAlignment="Top" Margin="0,3,7,0"/>
+                        <TextBlock x:Name="AdsNextText" FontSize="12" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <Border x:Name="AdsWarn" Background="Transparent" Cursor="Hand" Visibility="Collapsed" Margin="0,4,0,0" MouseLeftButtonUp="AdsWarn_Click" ToolTip="Click to see which, and why">
+                        <TextBlock x:Name="AdsWarnText" FontSize="12" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"/>
+                    </Border>
+                </StackPanel>
+                <DataGrid x:Name="AdsGrid" Grid.Row="3" MouseDoubleClick="Ads_DoubleClick" SelectionMode="Single" CanUserSortColumns="False">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Ad" Width="*" MinWidth="110">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,2" Opacity="{Binding Fade}">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                        <TextBlock Text="{Binding Under}" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Under}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Dates" Width="124" Binding="{Binding Dates}"/>
+                        <DataGridTemplateColumn Header="Today" Width="66">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Today}"/>
+                                        <TextBlock Text="{Binding TodayUnder}" FontSize="11" Foreground="{DynamicResource MutedBrush}" Visibility="{Binding UnderShown}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="In all" Width="88" Binding="{Binding All}"/>
+                        <DataGridTemplateColumn Header="Status" Width="120">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Background="{Binding Back}" CornerRadius="9" Padding="8,1" HorizontalAlignment="Left" VerticalAlignment="Center" Cursor="Hand"
+                                            ToolTip="{Binding Tip}" MouseLeftButtonUp="AdState_Click">
+                                        <TextBlock Text="{Binding Words}" Foreground="{Binding Ink}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="AdsEmpty" Grid.Row="3" Style="{StaticResource Help}" Margin="12,40,12,0" VerticalAlignment="Top" Visibility="Collapsed"/>
+            </Grid>
+
             <!-- ===== Timeline: what plays when ===== -->
             <Grid x:Name="TimelinePanel" Margin="8">
                 <Grid.RowDefinitions>
@@ -1943,7 +2067,11 @@
                                         <Border Grid.Column="1" Width="10" Height="10" CornerRadius="{Binding DotRadius}" Background="{Binding Dot}" VerticalAlignment="Center"/>
                                         <StackPanel Grid.Column="2">
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                            <DockPanel>
+                                                <!-- the clock, the schedule or the folder it plays for -->
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding From}" Foreground="{Binding FromInk}" FontSize="11" MaxWidth="180" Margin="8,0,6,0" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -1957,8 +2085,8 @@
                         <TextBlock Text="Playlist" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,14,0">
-                        <Rectangle Width="8" Height="8" Fill="{DynamicResource DangerBrush}" Margin="0,0,5,0"/>
-                        <TextBlock Text="Timed event" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                        <Rectangle Width="8" Height="8" Fill="{DynamicResource WarnBrush}" Margin="0,0,5,0"/>
+                        <TextBlock Text="Schedule, ads" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <Rectangle Width="8" Height="8" Fill="{DynamicResource Accent2Brush}" Margin="0,0,5,0"/>
@@ -2481,7 +2609,7 @@
                             <TextBox x:Name="StationNameBox" Margin="0,6,0,0" MaxLength="60" LostFocus="StationName_LostFocus"/>
                             <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                                 <TextBlock Text="STATION LOGO" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
-                                <c:Info Text="A picture of your station's logo (PNG, JPG, BMP or GIF). It is shown with the station name at the top left of the player and at the top of the Log tab, and printed on log reports. A copy is kept with the player's settings and in backups, so the picture you chose can be moved or deleted."/>
+                                <c:Info Text="A picture of your station's logo (PNG, JPG, BMP or GIF). It is shown with the station name at the top left of the player and at the top of the Log tab, and printed on log reports. A copy is kept with the player's settings and in backups, so the picture you chose can be moved or deleted.&#10;&#10;Logo size: how wide the box with the logo and the name is at the top left. You can also drag the line at the right of the box in the player. The logo and the name fit themselves in the box: in a narrow box the name goes on two lines, and a wide box makes the logo bigger and the top strip taller. Automatic size: the logo fills the strip."/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <Border Width="76" Height="76" CornerRadius="8" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderBrush}"
@@ -2496,6 +2624,14 @@
                                     <Button Content="Choose a picture…" Style="{StaticResource SmallButton}" Click="StationLogoChoose_Click" HorizontalAlignment="Left"/>
                                     <Button x:Name="StationLogoRemoveButton" Content="Remove the logo" Style="{StaticResource SmallButton}" Click="StationLogoRemove_Click"
                                             HorizontalAlignment="Left" Margin="0,6,0,0"/>
+                                </StackPanel>
+                                <StackPanel x:Name="LogoSizePanel" Width="210" Margin="24,0,0,0" VerticalAlignment="Center">
+                                    <DockPanel>
+                                        <TextBlock x:Name="LogoSizeText" DockPanel.Dock="Right"/>
+                                        <TextBlock Text="Logo size" Foreground="{DynamicResource MutedBrush}"/>
+                                    </DockPanel>
+                                    <c:ScrubBar x:Name="LogoSizeBar" Height="16" Margin="0,3,0,5" Fill="{DynamicResource AccentBrush}"/>
+                                    <Button x:Name="LogoAutoButton" Content="Automatic size" Style="{StaticResource SmallButton}" Click="LogoAuto_Click" HorizontalAlignment="Left"/>
                                 </StackPanel>
                             </StackPanel>
                             <TextBlock Text="THEME" Style="{StaticResource SectionTitle}" Margin="0,16,0,0"/>
@@ -2543,6 +2679,10 @@
                             <CheckBox x:Name="QueueCheck" Content="Remove played: each song leaves the playlist after it has played (or when Next skips it)" Margin="0,6,0,0" Click="RemovePlayed_Click"/>
                             <CheckBox x:Name="StopEachCheck" Content="Stop after each song (cue mode): press Play for the next one" Margin="0,6,0,0" Click="StopEach_Click"/>
                             <CheckBox x:Name="ClearEndCheck" Content="Clear at end: empty the playlist when its last song has finished" Margin="0,6,0,0" Click="ClearEnd_Click"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <CheckBox x:Name="SkipSilenceCheck" Content="Skip silence at the start and the end of songs" VerticalAlignment="Center" ToolTip="Trims the blank seconds at both ends of a song while it plays" Click="SkipSilence_Click"/>
+                                <c:Info Text="A song starts at its first sound, and the next one starts when its last sound has ended: the quiet, blank seconds some recordings have at either end are trimmed off while it plays. The files themselves are never changed. Each song is measured once, the first time it plays. Silence is anything quieter than −50 dB; a very soft ending can become a little shorter. Ads always play whole, and live streams are left alone."/>
+                            </StackPanel>
                             <CheckBox x:Name="AutoScrollCheck" Content="Keep the playing track in view" Margin="0,6,0,0" IsChecked="True"/>
 
                             <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
@@ -2651,7 +2791,7 @@
                                 <Button Content="History…" Click="SchedHistory_Click" Padding="12,5"/>
                             </StackPanel>
                             <CheckBox x:Name="SetSchedOverlap" Content="Warn me when a schedule I save overlaps another one" Margin="0,10,0,0" Click="SetSchedOverlap_Click"
-                                      ToolTip="Two schedules on the same sound card can't play together: the later one cuts in"/>
+                                      ToolTip="Two schedules on the same sound card can't play together: the later one waits until the first one's songs have played"/>
                             <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
                                 <TextBlock Text="Songs on a network or USB drive" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 <c:Info Text="Songs of a schedule that are on a network drive (a NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out. A drive that can't be reached is tried again every minute; copies no schedule uses any more are removed."/>
@@ -2683,15 +2823,15 @@
                             </StackPanel>
                             <DockPanel Margin="0,6,0,0" MaxWidth="600" HorizontalAlignment="Left">
                                 <Button DockPanel.Dock="Right" Content="Refresh" Style="{StaticResource SmallButton}" Click="RecSourceRefresh_Click" Margin="8,0,0,0"
-                                        ToolTip="Look for sound inputs again (after plugging one in)"/>
+                                        ToolTip="Look for sound cards and inputs again (after plugging one in)"/>
                                 <ComboBox x:Name="RecSourceCombo" MinWidth="380" SelectionChanged="RecSource_Changed"
-                                          ToolTip="Every sound input this computer has — and the player itself"/>
+                                          ToolTip="What the player plays, what a sound card plays, or what comes into a sound input"/>
                             </DockPanel>
 
                             <TextBlock Text="FORMAT" Style="{StaticResource SectionTitle}" Margin="0,16,0,0"/>
                             <ComboBox x:Name="RecFormatCombo" Width="380" HorizontalAlignment="Left" Margin="0,6,0,0" SelectionChanged="RecFormat_Changed"/>
                             <StackPanel x:Name="RecKbpsRow" Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBlock Text="MP3 quality" Width="120" VerticalAlignment="Center"/>
+                                <TextBlock Text="MP3 bitrate" Width="120" VerticalAlignment="Center"/>
                                 <ComboBox x:Name="RecKbpsCombo" Width="260" SelectionChanged="RecKbps_Changed"/>
                             </StackPanel>
                             <CheckBox x:Name="RecMonoCheck" Content="Mono — one channel (enough for a talk; WAV and FLAC files are half the size)" Margin="0,10,0,0" Click="RecOption_Click"/>
@@ -2751,6 +2891,8 @@
                             <WrapPanel Margin="0,8,0,0">
                                 <Button Content="Add recording schedule…" Style="{StaticResource SmallButton}" Click="RecSchedAdd_Click"/>
                                 <Button Content="All recording schedules…" Style="{StaticResource SmallButton}" Click="RecSchedList_Click"/>
+                                <Button Content="Recorders 1, 2, 3…" Style="{StaticResource SmallButton}" Click="Rack_Click"
+                                        ToolTip="Three more recorders, each with its own times, sound, format and folder. They can all record at the same time."/>
                             </WrapPanel>
                         </StackPanel>
 
@@ -2964,7 +3106,7 @@
                                 <c:Info Text="Always: Settings, Show / hide (and its profiles) and the right-click ticks on list headers — otherwise the lock could be switched off or buttons hidden."/>
                             </StackPanel>
                             <CheckBox x:Name="OpLockSchedCheck" Margin="0,8,0,0" Click="OpLockAreas_Click"
-                                      Content="The Scheduler: adding, changing, deleting or turning off a timed event (YouTube ones too)"/>
+                                      Content="The Scheduler and the ads: adding, changing, deleting or turning off a timed event or an ad"/>
                             <CheckBox x:Name="OpLockAutoCheck" Margin="0,6,0,0" Click="OpLockAreas_Click"
                                       Content="Auto program: clocks, the week and day logs"/>
                             <CheckBox x:Name="OpLockRecCheck" Margin="0,6,0,0" Click="OpLockAreas_Click"

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using RadioPlayer.Core.Models;
+using RadioPlayer.Core.Services;
 
 namespace RadioPlayer;
 
@@ -17,13 +18,13 @@ public partial class MainWindow
     {
         if (CategoriesHost == null) return;
         IReadOnlyList<CategoryList> lists;
-        IReadOnlyList<Category> cats;
+        CategoryTree tree;
         IReadOnlyDictionary<int, int> counts;
         try
         {
             lists = _library.GetCategoryLists();
-            cats = _library.GetCategories();
-            counts = _library.CountByCategory();
+            tree = _library.GetCategoryTree();
+            counts = _library.CountInTree();
         }
         catch (Exception ex)
         {
@@ -35,19 +36,21 @@ public partial class MainWindow
         CategoriesHost.Children.Clear();
         var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
         foreach (var l in lists)
-            grid.Children.Add(BuildListCard(l, cats.Where(c => c.Kind == TrackKind.Song && c.List == l.List).ToList(), counts));
+            grid.Children.Add(BuildListCard(l, tree.Rows.Where(r => r.Category.Kind == TrackKind.Song && r.Category.List == l.List).ToList(), counts));
         CategoriesHost.Children.Add(grid);
 
         CategoriesHost.Children.Add(CategoryUi.Section("Jingles, sweepers and voice tracks", 14));
-        Info.AddTo(CategoriesHost, "One list per kind. A jingle can be in several categories. Right-click a value to rename it, give it a colour or delete it.");
+        Info.AddTo(CategoriesHost, "One list per kind. A jingle can be in several categories. Right-click a value to rename it, give it a colour or delete it.\n\n" +
+                                   "To fill categories with whole folders or with files, open Auto program › Database.");
         foreach (var kind in CategoryUi.ElementKinds)
-            CategoriesHost.Children.Add(BuildKindRow(kind, cats.Where(c => c.Kind == kind).ToList(), counts));
+            CategoriesHost.Children.Add(BuildKindRow(kind, tree.Rows.Where(r => r.Category.Kind == kind).ToList(), counts));
     }
 
     private static int CountOf(IReadOnlyDictionary<int, int> counts, int id) => counts.TryGetValue(id, out var n) ? n : 0;
 
-    private FrameworkElement BuildListCard(CategoryList list, List<Category> values, IReadOnlyDictionary<int, int> counts)
+    private FrameworkElement BuildListCard(CategoryList list, List<CategoryRow> rows, IReadOnlyDictionary<int, int> counts)
     {
+        var values = rows.Select(r => r.Category).ToList();
         var panel = new StackPanel();
 
         // name of the list, and how many values a track may have from it
@@ -89,7 +92,7 @@ public partial class MainWindow
 
         // the values
         var box = new ListBox { Height = 150, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        foreach (var c in values) box.Items.Add(ValueRow(c, CountOf(counts, c.Id)));
+        foreach (var r in rows) box.Items.Add(ValueRow(r, CountOf(counts, r.Category.Id)));
         panel.Children.Add(box);
 
         var warn = CategoryUi.Warn("");
@@ -133,13 +136,16 @@ public partial class MainWindow
         return CategoryUi.Card(panel);
     }
 
-    private static FrameworkElement ValueRow(Category c, int count)
+    private static FrameworkElement ValueRow(CategoryRow r, int count)
     {
+        var c = r.Category;
         var row = new DockPanel { Tag = c, LastChildFill = true };
         var n = CategoryUi.Text(count.ToString("N0"), muted: true, size: 12, wrap: false);
         DockPanel.SetDock(n, Dock.Right);
         row.Children.Add(n);
-        row.Children.Add(CategoryUi.Dot(c.Color));
+        var dot = CategoryUi.Dot(c.Color);
+        dot.Margin = new Thickness(r.Depth * 16, 0, 7, 0);          // (a subcategory stands under its category)
+        row.Children.Add(dot);
         var name = CategoryUi.Text(c.Name, wrap: false);
         name.TextTrimming = TextTrimming.CharacterEllipsis;
         if (c.IsDefault)
@@ -151,12 +157,15 @@ public partial class MainWindow
             row.Children.Add(star);
         }
         row.Children.Add(name);
-        row.ToolTip = $"{c.Name}: {count:N0} track{(count == 1 ? "" : "s")}";
+        row.ToolTip = $"{r.Path}: {count:N0} track{(count == 1 ? "" : "s")}";
         return row;
     }
 
-    private FrameworkElement BuildKindRow(TrackKind kind, List<Category> values, IReadOnlyDictionary<int, int> counts)
+    private const int MostChips = 40;
+
+    private FrameworkElement BuildKindRow(TrackKind kind, List<CategoryRow> rows, IReadOnlyDictionary<int, int> counts)
     {
+        var values = rows.Select(r => r.Category).ToList();
         var row = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
         var label = CategoryUi.Text(CategoryUi.KindPlural(kind), muted: true, wrap: false);
         label.Width = 110;
@@ -165,10 +174,11 @@ public partial class MainWindow
         DockPanel.SetDock(label, Dock.Left);
         row.Children.Add(label);
         var chips = new WrapPanel();
-        foreach (var c in values)
+        foreach (var r in rows.Take(MostChips))
         {
+            var c = r.Category;
             int used = CountOf(counts, c.Id);
-            var chip = CategoryUi.Chip(c.Name + (c.IsDefault ? " ★" : ""), c.Color, tip: $"{c.Name}: {used:N0} track{(used == 1 ? "" : "s")}. Right-click for more.");
+            var chip = CategoryUi.Chip(r.Path + (c.IsDefault ? " ★" : ""), c.Color, tip: $"{r.Path}: {used:N0} track{(used == 1 ? "" : "s")}. Right-click for more.");
             chip.Cursor = Cursors.Hand;
             chip.ContextMenu = new ContextMenu();
             chip.ContextMenuOpening += (_, _) => FillValueMenu(chip.ContextMenu, c, used, withRename: true);
@@ -178,6 +188,12 @@ public partial class MainWindow
         var add = CategoryUi.Small("+ Add", (_, _) => AddCategoryValue(kind, 1, CategoryUi.KindPlural(kind), values));
         add.Padding = new Thickness(8, 1, 8, 1);
         add.Margin = new Thickness(0, 0, 0, 6);
+        if (rows.Count > MostChips)
+        {
+            var more = CategoryUi.Text($"and {rows.Count - MostChips:N0} more, in Auto program › Database", muted: true, size: 12, wrap: false);
+            more.Margin = new Thickness(0, 0, 8, 6);
+            chips.Children.Add(more);
+        }
         chips.Children.Add(add);
         row.Children.Add(chips);
         return row;
@@ -192,6 +208,9 @@ public partial class MainWindow
             rename.Click += (_, _) => RenameCategoryValue(c);
             menu.Items.Add(rename);
         }
+        var sub = new MenuItem { Header = "New subcategory…", ToolTip = "A value inside this one: whoever asks for this one gets its subcategories too" };
+        sub.Click += (_, _) => AddCategoryValue(c.Kind, c.List, c.Name, Array.Empty<Category>(), c);
+        menu.Items.Add(sub);
         var def = new MenuItem { Header = "Default for new tracks", IsCheckable = true, IsChecked = c.IsDefault, ToolTip = "The import offers this value first" };
         def.Click += (_, _) => { _library.SetDefaultCategory(c.Id, !c.IsDefault); _categoriesSelect = c.Id; CategoriesChanged(); };
         menu.Items.Add(def);
@@ -214,18 +233,19 @@ public partial class MainWindow
 
     private int? _categoriesSelect;
 
-    private void AddCategoryValue(TrackKind kind, int list, string listName, IReadOnlyList<Category> siblings)
+    private void AddCategoryValue(TrackKind kind, int list, string listName, IReadOnlyList<Category> values, Category? under = null)
     {
-        var name = CategoryUi.AskName(DialogOwner, _library, "Add a value", $"New value for “{listName}”:", kind, list);
+        var name = CategoryUi.AskName(DialogOwner, _library, under == null ? "Add a value" : "New subcategory",
+            under == null ? $"New value for “{listName}”:" : $"Name of the new subcategory of “{listName}”:", kind, list, parentId: under?.Id ?? 0);
         if (name == null) return;
-        var c = _library.AddCategory(name, kind, CategoryUi.NextColor(siblings), list);
+        var c = _library.AddCategory(name, kind, under?.Color ?? CategoryUi.NextColor(values.Where(v => v.ParentId == 0)), list, under?.Id ?? 0);
         _categoriesSelect = c.Id;
         CategoriesChanged();
     }
 
     private void RenameCategoryValue(Category c)
     {
-        var name = CategoryUi.AskName(DialogOwner, _library, "Rename", $"New name for “{c.Name}”:", c.Kind, c.List, c.Name, c.Id);
+        var name = CategoryUi.AskName(DialogOwner, _library, "Rename", $"New name for “{c.Name}”:", c.Kind, c.List, c.Name, c.Id, c.ParentId);
         if (name == null || name == c.Name) return;
         _library.RenameCategory(c.Id, name);
         _categoriesSelect = c.Id;
@@ -242,27 +262,20 @@ public partial class MainWindow
     private void DeleteCategoryValue(Category c, int used)
     {
         // counted again: the page may have been open while the Library or an import changed tracks
-        used = _library.CountByCategory().TryGetValue(c.Id, out int now) ? now : 0;
+        used = CountOf(_library.CountInTree(), c.Id);
+        var gone = _library.GetCategoryTree(c.Kind).WithBelow(c.Id);
         if (used > 0)
         {
             Ui.Warn(DialogOwner, $"“{c.Name}” can't be deleted: {used:N0} track{(used == 1 ? "" : "s")} use{(used == 1 ? "s" : "")} it. Give them another value first.");
             return;
         }
-        bool inClocks = _program.Data.Clocks.Any(k => k.Slots.Any(s => SlotUses(s, c.Id)))
-                        || _program.Data.Rules.Concat(_program.Data.Clocks.SelectMany(k => k.Rules)).Any(r => r.CategoryId == c.Id || r.OtherCategoryId == c.Id);
-        string msg = inClocks
-            ? $"Delete “{c.Name}”?\nClock lines or category rules use it; they will then ignore it."
-            : $"Delete “{c.Name}”?";
+        string msg = $"Delete “{c.Name}”" + (gone.Count == 1 ? "?" : $" with its {gone.Count - 1:N0} subcategor{(gone.Count == 2 ? "y" : "ies")}?");
+        if (_program.Data.Uses(gone)) msg += "\nClock lines or category rules use it; they will then ignore it.";
         if (!Ui.Confirm(DialogOwner, msg)) return;
         _library.DeleteCategory(c.Id);
         _categoriesSelect = null;
         CategoriesChanged();
     }
-
-    private static bool SlotUses(ClockSlot s, int id)
-        => s.CategoryId == id || s.BackupCategoryId == id
-           || (s.Match?.Lists.Any(l => l.Ids.Contains(id)) ?? false)
-           || (s.BackupMatch?.Lists.Any(l => l.Ids.Contains(id)) ?? false);
 
     /// <summary>Something about the categories changed: the page, the Library's filters and columns and an open Auto program window follow.</summary>
     private void CategoriesChanged(bool refreshPage = true)
@@ -271,5 +284,6 @@ public partial class MainWindow
         RefreshCategoryFilter();
         RunSearch();
         _autoWindow?.CategoriesChanged();
+        _autoView?.CategoriesChanged();
     }
 }

@@ -22,6 +22,8 @@ public sealed class ScheduleEditorHost
     public required SchedulerService Scheduler { get; init; }
     /// <summary>Library search: the songs to add.</summary>
     public required Func<string, IReadOnlyList<TrackInfo>> Search { get; init; }
+    /// <summary>Asks for categories of the database; what stands for each in a line (<see cref="CategorySource"/>). Null: cancelled.</summary>
+    public required Func<Window, IReadOnlyList<string>?> FromDatabase { get; init; }
     /// <summary>The song playing now (its file, its name), or null.</summary>
     public required Func<(string Path, string Title)?> Playing { get; init; }
     /// <summary>The name of the player's own sound card, and the other cards.</summary>
@@ -36,7 +38,7 @@ public sealed class ScheduleEditorHost
 }
 
 /// <summary>
-/// Add / edit a schedule (BK Audio Player's Scheduler editor): its songs (chosen ones, some of a folder in turn, or the music stopping),
+/// Add / edit a schedule (BK Audio Player's Scheduler editor): its running order (songs, and folders that each play some of theirs) or the music stopping,
 /// its times (each with an optional "until"), the days, the sound card, how it starts and what comes after.
 /// The schedule itself changes only when it is saved: <see cref="Result"/> is the edited copy. (The same window as WPF's, line for line;
 /// Avalonia tells a radio button it was checked before its group lets go of the other one, so the choices are kept in fields here.)
@@ -45,10 +47,11 @@ public partial class EventEditorWindow : Window
 {
     public const string OptStop = "Stop the music", OptSearch = "Search the library", OptPlaylist = "Add a playlist",
         OptLive = "Add a YouTube live channel", OptPlaying = "Add the playing song", OptPaste = "Paste a YouTube link",
-        OptCard = "Sound card", OptHow = "How it starts", OptFade = "Fade the playing song out before its time", OptReplace = "Replace the playlist";
+        OptCard = "Sound card", OptHow = "How it starts", OptFade = "Fade the playing song out before its time", OptReplace = "Replace the playlist",
+        OptDatabase = "Add from the database";
 
     /// <summary>The parts of the editor that Settings › Show / hide can hide (group "Schedule editor").</summary>
-    public static readonly string[] ShowHideOptions = { OptStop, OptSearch, OptPlaylist, OptLive, OptPlaying, OptPaste, OptCard, OptHow, OptFade, OptReplace };
+    public static readonly string[] ShowHideOptions = { OptStop, OptSearch, OptDatabase, OptPlaylist, OptLive, OptPlaying, OptPaste, OptCard, OptHow, OptFade, OptReplace };
 
     /// <summary>The YouTube live channels of Settings › YouTube (name, live page): set by the main window.</summary>
     public static Func<IReadOnlyList<(string Name, string Url)>>? LiveChannels { get; set; }
@@ -70,16 +73,16 @@ public partial class EventEditorWindow : Window
     private ScheduleAfter _afterSel;
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
+    private Grid _nameRow = null!;
     private TextBox _name = null!;
     private readonly Dictionary<ScheduleSource, ToggleButton> _kind = new();
-    private StackPanel _songsBox = null!, _songList = null!, _folderBox = null!, _stopBox = null!;
+    private StackPanel _songsBox = null!, _songList = null!, _mixRow = null!, _stopBox = null!;
     private TextBox? _search, _paste;
     private ListBox? _results;
     private TextBlock _pasteNote = null!;
-    private TextBox _folder = null!, _perRun = null!;
-    private RadioButton _byCount = null!, _byTime = null!, _random = null!, _byName = null!;
-    private TextBlock? _round;
-    private Button _restart = null!;
+    private ComboBox _mix = null!;
+    private readonly Dictionary<ScheduleSong, string> _badNumbers = new();          // a folder's number box with no right number in it: what to say
+    private readonly Dictionary<ScheduleSong, FolderTurn> _allSongs = new();        // a folder set to "all its songs": its conditions before
     private WrapPanel _chips = null!;
     private TextBox _at = null!, _until = null!;
     private string _atAdded = "07:00:00";          // the time box as it was made, or as last added: another time in it is still to be added
@@ -108,13 +111,14 @@ public partial class EventEditorWindow : Window
         _times = new();
     }
 
-    public EventEditorWindow(ScheduledEvent? existing, ScheduleEditorHost host)
+    /// <param name="preset">A new schedule from the calendar: its day, and its time in the time box (added when it is saved).</param>
+    public EventEditorWindow(ScheduledEvent? existing, ScheduleEditorHost host, SchedulePreset? preset = null)
     {
         InitializeComponent();
         DarkTitleBar.Apply(this);
         _host = host;
         _existing = existing;
-        Result = existing?.Clone() ?? new ScheduledEvent { Enabled = true };
+        Result = existing?.Clone() ?? preset?.New(DateTime.Today) ?? new ScheduledEvent { Enabled = true };
         Title = existing == null ? "New schedule" : "Edit schedule";
         _songs = Result.Songs.Select(s => s.Copy()).ToList();
         _times = Result.Times.Select(t => t.Copy()).ToList();
@@ -122,6 +126,8 @@ public partial class EventEditorWindow : Window
         _startSel = Result.Start;
         _afterSel = Result.After;
         Scroller.Content = Build();
+        if (existing == null && preset?.At is { } at) _at.Text = at.ToString(@"hh\:mm\:ss");
+        CornerHelp.Attach(this, WindowHelp.Schedule, _nameRow);
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); RunSearch(); };
         AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -144,7 +150,7 @@ public partial class EventEditorWindow : Window
         var root = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
 
         _name = new TextBox { Text = Result.Name, MaxLength = 80, Watermark = "For example: Traffic control" };
-        root.Children.Add(Ui.Row("Name", _name, 90));
+        root.Children.Add(_nameRow = Ui.Row("Name", _name, 90));
         if (!_host.Scheduler.On)
             root.Children.Add(Warn("The Scheduler is off (Scheduler tab): no schedule plays until it is on again."));
 
@@ -153,8 +159,7 @@ public partial class EventEditorWindow : Window
         var kinds = new WrapPanel();
         foreach (var (k, label, tip) in new[]
                  {
-                     (ScheduleSource.Songs, "Songs I choose", "Songs, playlists and YouTube links you choose: they play one after another"),
-                     (ScheduleSource.Folder, "Songs from a folder, in turn", "Some songs of a folder each time, in turn: no song plays again until every song of the folder has played"),
+                     (ScheduleSource.Songs, "Songs and folders", "A running order: songs, playlists, YouTube links, and folders that each play some of their songs"),
                      (ScheduleSource.Stop, "Stop the music", "At its time the music fades out and stops"),
                  })
         {
@@ -168,7 +173,6 @@ public partial class EventEditorWindow : Window
         }
         root.Children.Add(kinds);
         root.Children.Add(_songsBox = BuildSongs());
-        root.Children.Add(_folderBox = BuildFolder());
         _stopBox = new StackPanel();
         _stopBox.Children.Add(Note("At its time the music fades out and stops — on the player's sound card, or the other sound card chosen below stops."));
         root.Children.Add(_stopBox);
@@ -318,7 +322,7 @@ public partial class EventEditorWindow : Window
         ov.Children.Add(ovTitle);
         _overlapText = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
         ov.Children.Add(_overlapText);
-        ov.Children.Add(Note("Two schedules on the same sound card can't play together: the later one cuts in."));
+        ov.Children.Add(Note("Two schedules on the same sound card can't play together: the later one waits until the first one's songs have played."));
         var anyway = Ui.Button("Save anyway", (_, _) => { _saveAnyway = true; Save(); });
         anyway.HorizontalAlignment = HorizontalAlignment.Left;
         anyway.Margin = new Thickness(0, 8, 0, 0);
@@ -340,6 +344,14 @@ public partial class EventEditorWindow : Window
         _songList = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
         box.Children.Add(_songList);
 
+        _mixRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        _mixRow.Children.Add(Muted("Each time play  "));
+        _mix = Choice(210, (int)Result.Mix, _ => { }, "all, in this order", "all, the songs shuffled", "one line, in turn", "one line, at random");
+        _mixRow.Children.Add(_mix);
+        _mixRow.Children.Add(new Info { Text = "All, in this order: line 1, then line 2, and so on. Shuffled: the same songs in another order each time. "
+            + "One line, in turn: line 1 at the first time, line 2 at the next time, and so on. One line, at random: any line, never the same one twice in a row." });
+        box.Children.Add(_mixRow);
+
         if (!Hidden(OptSearch))
         {
             _search = new TextBox { Margin = new Thickness(0, 8, 0, 0), Watermark = "Search the library to add songs…" };
@@ -359,6 +371,13 @@ public partial class EventEditorWindow : Window
         }
 
         var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        buttons.Children.Add(Small("Add folders…", "One line for each folder: it plays some of its songs each time — how many and in which order, you choose on its line", AddFolders));
+        if (!Hidden(OptDatabase))
+            buttons.Children.Add(Small("Add from the database…", "One line for each category: it plays some of its songs each time, like a folder", () =>
+            {
+                foreach (var c in _host.FromDatabase(this) ?? Array.Empty<string>()) AddSong(c, "", turn: new FolderTurn());
+            }));
+        buttons.Children.Add(Small("Add files…", "Songs on this computer, a network drive or a USB drive", AddFiles));
         if (!Hidden(OptPlaylist))
             buttons.Children.Add(Small("Add a playlist…", "A playlist file (.m3u): its songs play, as the playlist is at the time", AddPlaylist));
         if (!Hidden(OptLive) && (LiveChannels?.Invoke().Count ?? 0) > 0)
@@ -369,7 +388,6 @@ public partial class EventEditorWindow : Window
         }
         if (!Hidden(OptPlaying))
             buttons.Children.Add(Small("Add the playing song", "The song on air now", AddPlaying));
-        buttons.Children.Add(Small("Add files…", "Songs on this computer, a network drive or a USB drive", AddFiles));
         box.Children.Add(buttons);
 
         if (!Hidden(OptPaste))
@@ -384,60 +402,12 @@ public partial class EventEditorWindow : Window
             _paste.KeyDown += (_, e) => { if (e.Key == Key.Enter) { _ = AddPastedAsync(); e.Handled = true; } };
             row.Children.Add(_paste);
             box.Children.Add(row);
-            Info.AddTo(box, "The songs play one after another. Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.");
         }
+        Info.AddTo(box, "No song of a folder plays again until every song in it (and its subfolders) has played; songs added to the folder join in, and a skipped time uses up no song. "
+            + "Songs on a network drive (NAS) or a USB drive are copied to this computer (a folder's next songs too), so they play even when the NAS is off or the pendrive is out.");
         _pasteNote = Note("");
         _pasteNote.IsVisible = false;
         box.Children.Add(_pasteNote);
-        return box;
-    }
-
-    private StackPanel BuildFolder()
-    {
-        var box = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
-        var row = new DockPanel();
-        var choose = Ui.Button("Choose folder…", (_, _) => ChooseFolder());
-        choose.Margin = new Thickness(6, 0, 0, 0);
-        DockPanel.SetDock(choose, Dock.Right);
-        row.Children.Add(choose);
-        _folder = new TextBox { Text = Result.Folder };
-        ToolTip.SetTip(_folder, "The folder: its songs and the songs of its subfolders");
-        _folder.TextChanged += (_, _) => RenderRound();
-        row.Children.Add(_folder);
-        box.Children.Add(row);
-
-        var each = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        each.Children.Add(Muted("Each time  "));
-        _perRun = new TextBox { Width = 52, TextAlignment = TextAlignment.Center, Text = (Result.Limit == "time" ? Result.Minutes : Result.PerRun).ToString(CultureInfo.InvariantCulture) };
-        ToolTip.SetTip(_perRun, $"How many songs (1 to {ScheduledEvent.PerRunMax}) — or how many minutes of songs (1 to {ScheduledEvent.MinutesMax})");
-        each.Children.Add(_perRun);
-        _byCount = new RadioButton { Content = "songs", GroupName = "schLimit", Margin = new Thickness(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, IsChecked = Result.Limit != "time" };
-        _byTime = new RadioButton { Content = "minutes", GroupName = "schLimit", VerticalAlignment = VerticalAlignment.Center, IsChecked = Result.Limit == "time" };
-        ToolTip.SetTip(_byTime, "As many songs as fit in that many minutes (a song longer than that is left out)");
-        each.Children.Add(_byCount);
-        each.Children.Add(_byTime);
-        box.Children.Add(each);
-
-        var order = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        _random = new RadioButton { Content = "At random", GroupName = "schOrder", Margin = new Thickness(0, 0, 16, 0), IsChecked = Result.Order != "name" };
-        _byName = new RadioButton { Content = "By name (1, 2, 3…)", GroupName = "schOrder", IsChecked = Result.Order == "name" };
-        ToolTip.SetTip(_byName, "In the order of their names (numbers in order: 2 before 10), folder by folder");
-        order.Children.Add(_random);
-        order.Children.Add(_byName);
-        box.Children.Add(order);
-        Info.AddTo(box, "No song plays again until every song in the folder (and its subfolders) has played. Songs added to the folder join in. A skipped time uses up no song.");
-
-        var roundRow = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
-        _restart = Ui.Button("Start the round again", (_, _) => _ = RestartAsync());
-        ToolTip.SetTip(_restart, "Every song of the folder can play again from now");
-        _restart.Margin = new Thickness(8, 0, 0, 0);
-        DockPanel.SetDock(_restart, Dock.Right);
-        roundRow.Children.Add(_restart);
-        _round = Note("");
-        _round.Margin = new Thickness(0);
-        roundRow.Children.Add(_round);
-        box.Children.Add(roundRow);
-        RenderRound();
         return box;
     }
 
@@ -451,7 +421,6 @@ public partial class EventEditorWindow : Window
     {
         foreach (var (k, tb) in _kind) tb.IsChecked = Source == k;
         _songsBox.IsVisible = Source == ScheduleSource.Songs;
-        _folderBox.IsVisible = Source == ScheduleSource.Folder;
         _stopBox.IsVisible = Source == ScheduleSource.Stop;
         RenderSongs();
         RenderTimes();
@@ -479,18 +448,22 @@ public partial class EventEditorWindow : Window
     private void RenderSongs()
     {
         _songList.Children.Clear();
+        _badNumbers.Clear();
+        _mixRow.IsVisible = _songs.Count > 1;
         if (_songs.Count == 0)
         {
-            _songList.Children.Add(Muted("No song yet — search the library, add files, a playlist or a YouTube link."));
+            _songList.Children.Add(Muted("Nothing yet — add a folder or files, search the library, or paste a YouTube link."));
             return;
         }
         for (int i = 0; i < _songs.Count; i++)
         {
             var s = _songs[i];
             int idx = i;
+            bool folder = IsFolderLine(s);
             var row = new Grid { Margin = new Thickness(0, 1, 0, 1) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
             row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.Children.Add(Muted((i + 1).ToString(CultureInfo.InvariantCulture)));
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -499,15 +472,22 @@ public partial class EventEditorWindow : Window
             text.Children.Add(title);
             SongWhere where;
             try { where = _host.Scheduler.Copies.WhereInEditor(s); } catch { where = SongWhere.Gone; }
-            var sub = Muted(ScheduleCopies.Words(where) + PlaceOf(s));
+            var sub = Muted(folder ? FolderWords(s, where) : ScheduleCopies.Words(where) + PlaceOf(s));
             sub.FontSize = 11;
             sub.TextTrimming = TextTrimming.CharacterEllipsis;
             sub.TextWrapping = TextWrapping.NoWrap;
-            if (where is SongWhere.Remote or SongWhere.Waiting) sub.SetResourceReference(TextBlock.ForegroundProperty, "WarnBrush");
-            else if (where == SongWhere.Gone) sub.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
+            if (folder) ToolTip.SetTip(sub, sub.Text);
+            if (where == SongWhere.Gone) sub.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
+            else if (!folder && where is SongWhere.Remote or SongWhere.Waiting) sub.SetResourceReference(TextBlock.ForegroundProperty, "WarnBrush");
             text.Children.Add(sub);
             Grid.SetColumn(text, 1);
             row.Children.Add(text);
+            if (folder)
+            {
+                var rule = FolderRule(s);
+                Grid.SetColumn(rule, 2);
+                row.Children.Add(rule);
+            }
             var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var up = ArrowBtn("▲", "Up", () => MoveSong(idx, -1));
             up.IsEnabled = idx > 0;
@@ -516,10 +496,79 @@ public partial class EventEditorWindow : Window
             tools.Children.Add(up);
             tools.Children.Add(down);
             tools.Children.Add(IconBtn("x", "Take it out", () => { _songs.RemoveAt(idx); Problem(null); RenderSongs(); }));
-            Grid.SetColumn(tools, 2);
+            Grid.SetColumn(tools, 3);
             row.Children.Add(tools);
             _songList.Children.Add(row);
         }
+    }
+
+    private static bool IsFolderLine(ScheduleSong s)
+        => s.Turn != null || (!ScheduleCopies.IsYouTube(s.Path) && !TrackInfo.IsAudioFile(s.From ?? s.Path) && !IsPlaylistFile(s.Path));
+
+    /// <summary>A folder's own conditions: how many of its songs (or minutes, or all), in which order, and its round.</summary>
+    private StackPanel FolderRule(ScheduleSong s)
+    {
+        var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) };
+        var turn = s.Turn;
+        if (turn != null)
+        {
+            var n = new TextBox { Width = 44, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Text = (turn.ByTime ? turn.Minutes : turn.PerRun).ToString(CultureInfo.InvariantCulture) };
+            ToolTip.SetTip(n, turn.ByTime ? $"How many minutes of songs each time (1 to {ScheduledEvent.MinutesMax})" : $"How many songs each time (1 to {ScheduledEvent.PerRunMax})");
+            n.TextChanged += (_, _) =>
+            {
+                int max = turn.ByTime ? ScheduledEvent.MinutesMax : ScheduledEvent.PerRunMax;
+                if (int.TryParse((n.Text ?? "").Trim(), out int v) && v >= 1 && v <= max)
+                {
+                    if (turn.ByTime) turn.Minutes = v; else turn.PerRun = v;
+                    _badNumbers.Remove(s);
+                }
+                else _badNumbers[s] = turn.ByTime ? $"“{s.Title}”, minutes: a number from 1 to {max}." : $"“{s.Title}”, songs each time: a number from 1 to {max}.";
+            };
+            p.Children.Add(n);
+        }
+        var how = Choice(112, turn == null ? 2 : turn.ByTime ? 1 : 0, k =>
+        {
+            if (k == 2) { if (s.Turn != null) _allSongs[s] = s.Turn; s.Turn = null; }
+            else
+            {
+                s.Turn ??= _allSongs.GetValueOrDefault(s) ?? new FolderTurn();
+                s.Turn.Limit = k == 1 ? "time" : "count";
+            }
+            RenderSongs();
+        }, "songs", "minutes", "all its songs");
+        how.Margin = new Thickness(4, 0, 0, 0);
+        ToolTip.SetTip(how, "Songs: that many songs each time. Minutes: as many whole songs as fit in that time (longer songs are left out). All its songs: the whole folder, by name.");
+        p.Children.Add(how);
+        if (turn == null) return p;
+
+        var order = Choice(108, turn.ByName ? 1 : 0, k => turn.Order = k == 1 ? "name" : "random", "at random", "by name");
+        order.Margin = new Thickness(4, 0, 0, 0);
+        ToolTip.SetTip(order, "At random, or by name: 1, 2, 3… (2 before 10), going on from where it stopped last time");
+        p.Children.Add(order);
+        if (RoundOf(s) is { Played.Count: > 0 })
+            p.Children.Add(IconBtn("undo", "Start this folder's round again: every song of it can play again from now", () => _ = RestartAsync(s)));
+        return p;
+    }
+
+    private static ComboBox Choice(double width, int at, Action<int> chosen, params string[] items)
+    {
+        var c = new ComboBox { Width = width, VerticalAlignment = VerticalAlignment.Center, ItemsSource = items, SelectedIndex = at };
+        c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0 && c.SelectedIndex != at) { at = c.SelectedIndex; chosen(at); } };
+        return c;
+    }
+
+    /// <summary>The round of a folder as the schedule has it now (null: a folder that is new in it).</summary>
+    private ScheduleRot? RoundOf(ScheduleSong s)
+        => _existing?.Songs.FirstOrDefault(l => l.Turn?.Rot != null && string.Equals(l.Path, s.Path, StringComparison.OrdinalIgnoreCase))?.Turn!.Rot;
+
+    /// <summary>Under a folder's name: "4 of 20 played · Music › Telugu".</summary>
+    private string FolderWords(ScheduleSong s, SongWhere where)
+    {
+        if (CategorySource.Is(s.Path))
+            return where == SongWhere.Gone ? "The category is not in the database" : s.Turn != null && RoundOf(s) is { Total: > 0 } done ? $"{done.Played.Count} of {done.Total} played · from the database" : "From the database";
+        if (where == SongWhere.Gone) return "The folder can't be found" + PlaceOf(s);
+        string place = PlaceOf(s).TrimStart(' ', '·');
+        return s.Turn != null && RoundOf(s) is { Total: > 0 } r ? $"{r.Played.Count} of {r.Total} played · {place}" : place.Length > 0 ? place : "A folder";
     }
 
     /// <summary>" · Jingles › Station" — where a song is (its last two folders); a network / USB song says so.</summary>
@@ -533,7 +582,7 @@ public partial class EventEditorWindow : Window
             string? dir = file ? Path.GetDirectoryName(p) : p;
             if (string.IsNullOrEmpty(dir)) return "";
             var parts = dir.TrimEnd('\\', '/').Split('\\', '/').Where(x => x.Length > 0 && !x.EndsWith(':')).ToList();
-            string kind = IsPlaylistFile(p) ? " · a playlist" : !file ? " · a folder (all its songs)" : "";
+            string kind = IsPlaylistFile(p) ? " · a playlist" : "";
             if (_host.Scheduler.Copies.NeedsCopy(p) || s.From != null)
                 return " · from a network / USB drive" + (parts.Count > 0 ? " › " + parts[^1] : "") + kind;
             return (parts.Count > 0 ? " · " + string.Join(" › ", parts.TakeLast(2)) : "") + kind;
@@ -569,36 +618,18 @@ public partial class EventEditorWindow : Window
         foreach (var tb in _dayRow.Children.OfType<ToggleButton>()) tb.IsChecked = (_days & (DayFlags)tb.Tag!) != 0;
     }
 
-    private void RenderRound()
-    {
-        if (_round == null) return;
-        // the round of the folder the schedule has now (another folder: a new round starts when it is saved)
-        var r = _existing?.Rot;
-        string folder = (_folder.Text ?? "").Trim();
-        bool same = _existing is { IsFolder: true } && r != null && string.Equals(_existing.Folder, folder, StringComparison.OrdinalIgnoreCase);
-        if (!same)
-        {
-            _round.Text = _existing is { IsFolder: true } && folder.Length > 0 ? "Another folder: a new round starts when you save." : "";
-            _restart.IsVisible = false;
-            return;
-        }
-        string next = r!.Next.Count > 0 ? " · next: " + string.Join(" · ", r.Next.Select(f => ScheduledEvent.SongName(f))) : "";
-        _round.Text = $"Round {Math.Max(1, r.Round)}: {r.Played.Count} of {r.Total} played{next}";
-        _restart.IsVisible = true;
-    }
-
     // =================================================================== adding songs
 
-    private bool AddSong(string path, string name, bool quiet = false)
+    private bool AddSong(string path, string name, bool quiet = false, FolderTurn? turn = null)
     {
-        if (_songs.Count >= ScheduledEvent.SongsMax) { Problem($"A schedule can have up to {ScheduledEvent.SongsMax} songs."); return false; }
-        if (_songs.Any(s => string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase) || string.Equals(s.From, path, StringComparison.OrdinalIgnoreCase)))
-        {
-            if (!quiet) Problem($"“{(name.Length > 0 ? name : ScheduledEvent.SongName(path))}” is in the list already.");
-            return false;
-        }
-        _songs.Add(new ScheduleSong { Path = path, Name = name.Trim() });
+        if (_songs.Count >= ScheduledEvent.SongsMax) { Problem($"A schedule can have up to {ScheduledEvent.SongsMax} lines."); return false; }
+        int there = _songs.Count(s => string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase) || string.Equals(s.From, path, StringComparison.OrdinalIgnoreCase));
+        if (there > 0 && quiet) return false;
+        var line = new ScheduleSong { Path = path, Name = name.Trim(), Turn = turn };
+        _songs.Add(line);
         if (!quiet) Problem(null);
+        // (a jingle between the folders may be there more than once)
+        if (!quiet) Note(_pasteNote, there > 0 ? $"“{line.Title}” is in the list {there + 1} times now." : "");
         RenderSongs();
         return true;
     }
@@ -666,7 +697,7 @@ public partial class EventEditorWindow : Window
         if (text.Length == 0) return;
         if (Path.IsPathFullyQualified(text) && (File.Exists(text) || Directory.Exists(text)))
         {
-            if (AddSong(text, "")) _paste.Text = "";
+            if (AddSong(text, "", turn: Directory.Exists(text) ? new FolderTurn() : null)) _paste.Text = "";
             return;
         }
         var links = YouTubeUrl.FindAll(text);
@@ -710,24 +741,19 @@ public partial class EventEditorWindow : Window
         RenderSongs();
     }
 
-    private void ChooseFolder()
+    private void AddFolders()
     {
-        string now = (_folder.Text ?? "").Trim();
-        var folder = Ui.PickFolder(this, "The folder of the schedule", now.Length > 0 && Directory.Exists(now) ? now : null);
-        if (folder == null) return;
-        _folder.Text = folder;
-        if (string.IsNullOrWhiteSpace(_name.Text)) _name.Text = Path.GetFileName(folder.TrimEnd('\\', '/')) + " in turn";
-        Problem(null);
+        var folders = Ui.PickFolders(this, "Add folders to the running order");
+        if (folders == null) return;
+        foreach (var f in folders) AddSong(f, "", turn: new FolderTurn());
     }
 
-    private async Task RestartAsync()
+    private async Task RestartAsync(ScheduleSong s)
     {
         if (_existing == null) return;
-        if (!Ui.Confirm(this, "Start the round again?\n\nEvery song of the folder can play again from now, even the ones that played in this round.")) return;
-        _restart.IsEnabled = false;
-        try { Problem(await _host.Scheduler.RestartRoundAsync(_existing)); }
-        finally { _restart.IsEnabled = true; }
-        RenderRound();
+        if (!Ui.Confirm(this, $"Start the round of “{s.Title}” again?\n\nEvery song of the {CategorySource.Word(s.Path)} can play again from now, even the ones that played in this round.")) return;
+        Problem(await _host.Scheduler.RestartRoundAsync(_existing, s.Path));
+        RenderSongs();
     }
 
     // =================================================================== times
@@ -794,24 +820,16 @@ public partial class EventEditorWindow : Window
         ev.Name = name.Length > 0 ? name : DefaultName();
         ev.Enabled = _enabled.IsChecked == true;
         ev.Songs = _songs.Select(s => s.Copy()).ToList();
-        ev.Folder = (_folder.Text ?? "").Trim().Trim('"');
-        ev.Limit = _byTime.IsChecked == true ? "time" : "count";
-        if (ev.Source == ScheduleSource.Folder)
+        ev.Mix = _songs.Count > 1 ? (ScheduleMix)Math.Max(0, _mix.SelectedIndex) : ScheduleMix.All;
+        if (ev.Source == ScheduleSource.Songs)
         {
-            int max = ev.Limit == "time" ? ScheduledEvent.MinutesMax : ScheduledEvent.PerRunMax;
-            if (!int.TryParse((_perRun.Text ?? "").Trim(), out int n) || n < 1 || n > max)
+            if (_badNumbers.Count > 0) { Problem(_badNumbers.Values.First()); return; }
+            if (_songs.FirstOrDefault(s => IsFolderLine(s) && Path.IsPathFullyQualified(s.Path) && !_host.Scheduler.Copies.NeedsCopy(s.Path) && !Directory.Exists(s.Path)) is { } gone)
             {
-                Problem(ev.Limit == "time" ? $"Minutes: a number from 1 to {max}." : $"Songs each time: a number from 1 to {max}.");
-                return;
-            }
-            if (ev.Limit == "time") ev.Minutes = n; else ev.PerRun = n;
-            if (Path.IsPathFullyQualified(ev.Folder) && !_host.Scheduler.Copies.NeedsCopy(ev.Folder) && !Directory.Exists(ev.Folder))
-            {
-                Problem("That folder can't be found.");
+                Problem($"The folder “{gone.Title}” can't be found.");
                 return;
             }
         }
-        ev.Order = _byName.IsChecked == true ? "name" : "random";
         ev.Times = _times.Select(t => t.Copy()).ToList();
         string sel = _repeatSel;
         ev.Repeat = sel switch { "today" or "date" => ScheduleRepeat.Date, "days" => ScheduleRepeat.Days, _ => ScheduleRepeat.Daily };
@@ -858,7 +876,7 @@ public partial class EventEditorWindow : Window
     private string DefaultName() => Source switch
     {
         ScheduleSource.Stop => "Stop the music",
-        ScheduleSource.Folder when (_folder.Text ?? "").Trim().Length > 0 => Path.GetFileName((_folder.Text ?? "").Trim().TrimEnd('\\', '/')) + " in turn",
+        _ when _songs.Count == 1 && _songs[0].Turn != null => _songs[0].Title + " in turn",
         _ => _songs.Count > 0 ? _songs[0].Title : "Schedule",
     };
 

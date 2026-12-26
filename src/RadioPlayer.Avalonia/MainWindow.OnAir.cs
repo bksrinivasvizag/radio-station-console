@@ -28,7 +28,7 @@ public partial class MainWindow
         {
             AutoText.Text = "";
             ToolTip.SetTip(AutoText, null);
-            OnAirProgress.Peaks = SeekBar.Peaks = null;
+            ShowPeaks(null);
             OnAirProgress.Value = 0;
             _onAirFormat = "";
             _onAirPath = null;
@@ -46,7 +46,7 @@ public partial class MainWindow
         _peakCts?.Cancel();
         var cts = _peakCts = new CancellationTokenSource();
         _peakCache.TryGetValue(item.Path, out var known);
-        OnAirProgress.Peaks = SeekBar.Peaks = known;
+        ShowPeaks(known);
 
         // the bit rate and the song's shape are read beside the playback, at low priority (the file is decoded once more)
         string path = item.Path;
@@ -59,11 +59,30 @@ public partial class MainWindow
                 if (cts.IsCancellationRequested || _onAirPath != path) return;
                 _onAirFormat = format;
                 if (peaks == null) return;
-                OnAirProgress.Peaks = SeekBar.Peaks = peaks;
+                ShowPeaks(peaks);
                 RememberPeaks(path, peaks);
             });
         }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "On-air waveform" };
         reader.Start();
+    }
+
+    private float[]? _peaks;                 // the shape of the whole file
+    private double _peaksPart = 1;
+
+    private void ShowPeaks(float[]? peaks)
+    {
+        _peaks = peaks;
+        _peaksPart = -1;
+        FitPeaks();
+    }
+
+    /// <summary>A song that stops before the end of its file (a part of it, or the silence at its end is skipped): only what plays is drawn.</summary>
+    private void FitPeaks()
+    {
+        double part = _engine.Current is { } v && v.Length > TimeSpan.Zero ? Math.Clamp(v.PlayLength / v.Length, 0, 1) : 1;
+        if (Math.Abs(part - _peaksPart) < 0.002) return;
+        _peaksPart = part;
+        OnAirProgress.Peaks = SeekBar.Peaks = WavePeaks.Part(_peaks, part);
     }
 
     private void RememberPeaks(string path, float[] peaks)

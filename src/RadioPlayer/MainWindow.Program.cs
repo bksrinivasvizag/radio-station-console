@@ -29,6 +29,7 @@ public partial class MainWindow
         _program = new ProgramStore();
         _dayLogs = new DayLogStore();
         _auto = new AutoProgramRunner(_playlist, _engine, _program, _dayLogs, _library, ui);
+        _auto.ScheduleFirst = now => _runner.ComesNow(now);         // (a schedule and a clock at the same time)
         _auto.Message += m => { SetStatus(m); _log.LogSystem(m); };
         _autoTimer.Tick += (_, _) => AutoTick();
         _autoTimer.Start();
@@ -48,7 +49,7 @@ public partial class MainWindow
     /// <summary>One filter per category list (Type, Language, Mood, Voice); for jingles and the other kinds one "Category" filter.</summary>
     private readonly Dictionary<int, ComboBox> _listFilters = new();
     private IReadOnlyList<CategoryList> _catLists = Array.Empty<CategoryList>();
-    private Dictionary<int, Category> _catById = new();
+    private CategoryTree _catTree = new(Array.Empty<Category>());
 
     private void InitLibraryFilters()
     {
@@ -79,7 +80,7 @@ public partial class MainWindow
         try
         {
             _catLists = _library.GetCategoryLists();
-            _catById = _library.GetCategories().ToDictionary(c => c.Id);
+            _catTree = _library.GetCategoryTree();
         }
         catch { return; }
         var kind = FilterKind;
@@ -92,12 +93,12 @@ public partial class MainWindow
         _listFilters.Clear();
         foreach (int list in songs ? Enumerable.Range(1, CategoryList.Count) : new[] { 1 })
         {
-            var values = _catById.Values.Where(c => c.Kind == (kind ?? TrackKind.Song) && c.List == list).OrderBy(c => c.Order).ThenBy(c => c.Name).ToList();
+            var values = _catTree.Rows.Where(r => r.Category.Kind == (kind ?? TrackKind.Song) && r.Category.List == list).ToList();
             string name = songs ? CategoryUi.ListName(_catLists, list) : "Category";
-            var box = new ComboBox { MinWidth = 80, DisplayMemberPath = nameof(ComboItem<int?>.Text), ToolTip = $"Only the tracks with this {name.ToLowerInvariant()}" };
+            var box = CategoryUi.Long(new ComboBox { MinWidth = 80, MaxWidth = 260, DisplayMemberPath = nameof(ComboItem<int?>.Text), ToolTip = $"Only the tracks with this {name.ToLowerInvariant()}" });
             box.Items.Add(new ComboItem<int?>(null, "Any"));
             box.Items.Add(new ComboItem<int?>(0, "(none)"));
-            foreach (var v in values) box.Items.Add(new ComboItem<int?>(v.Id, v.Name));
+            foreach (var v in values) box.Items.Add(new ComboItem<int?>(v.Category.Id, v.Path));
             int? old = keep.TryGetValue(list, out var o) ? o : null;
             box.SelectedItem = box.Items.Cast<ComboItem<int?>>().FirstOrDefault(i => i.Value == old) ?? box.Items[0];
             box.SelectionChanged += LibraryFilter_Changed;
@@ -147,13 +148,13 @@ public partial class MainWindow
     }
 
     /// <summary>The play history's own lists (Recently played, Most played) apply the same filters in memory.</summary>
-    private static bool PassesListFilters(LibraryTrack t, LibraryQuery q, IReadOnlyDictionary<int, Category> cats)
+    private static bool PassesListFilters(LibraryTrack t, LibraryQuery q, CategoryTree cats)
     {
         if (q.Lists == null) return true;
         foreach (var (list, id) in q.Lists)
         {
-            if (id > 0 && !t.CategoryIds.Contains(id)) return false;
-            if (id == 0 && t.CategoryIds.Any(c => cats.TryGetValue(c, out var cat) && cat.List == list)) return false;
+            if (id > 0 && !cats.WithAbove(t.CategoryIds).Contains(id)) return false;          // (a subcategory counts for the one above it)
+            if (id == 0 && t.CategoryIds.Any(c => cats.Get(c)?.List == list)) return false;
         }
         return true;
     }
@@ -457,20 +458,48 @@ public partial class MainWindow
         UpdateAutoButton();
     }
 
+    /// <summary>
+    /// A folder that fills a category of the database: its new files are read into the library (they go into the category by themselves).
+    /// A folder outside the library folders becomes one, so that later scans find its new files too.
+    /// </summary>
+    private async Task<int> ReadDatabaseFolder(string folder, IProgress<string> progress)
+    {
+        folder = Path.TrimEndingDirectorySeparator(folder);
+        if (!LibraryRoots.Any(r => CategoryMatch.IsIn(r, Path.Combine(folder, "x"))))
+        {
+            FolderList.ItemsSource = LibraryRoots.Append(folder).ToList();
+            Options_Click(this, new RoutedEventArgs());
+        }
+        int changed = await _library.ScanAsync(new[] { folder }, progress);
+        if (changed > 0) CategoriesChanged();
+        RefreshFolderChecks();
+        return changed;
+    }
+
     private void AutoProgram_Click(object sender, RoutedEventArgs e)
     {
         if (_autoWindow is { IsLoaded: true }) { _autoWindow.Activate(); return; }
         if (!OpOk(OperatorArea.AutoProgram, "Auto program is locked. Type the PIN to open it.")) return;     // (the operator lock)
-        _autoWindow = new AutoProgramWindow(this, _library, _program, _dayLogs, _auto, _playlist);
-        _vis.AddGrid(_autoWindow.DayLogGrid, "autolog", "Columns — Auto program day log");
-        var keys = AutoProgramWindow.ShowHideOptions.ToDictionary(o => o, o => _vis.AddExtra("Auto program", o));
-        _autoWindow.Hidden = o => keys.TryGetValue(o, out var k) && _vis.Visibility.IsHidden(k);
-        _autoWindow.ShowHideChanged();          // (it was built before it knew the choices)
-        var win = _autoWindow;
-        Action showHide = () => win.ShowHideChanged();
-        _vis.Visibility.Changed += showHide;
-        _autoWindow.Closed += (_, _) => { _vis.Visibility.Changed -= showHide; _autoWindow = null; RefreshCategoryFilter(); RefreshAutoToday(); };
+        AutoTabDrop();                          // (one place at a time: its tab says where it is, and shows it again when the window closes)
+        var view = MakeAutoView(inTab: false);
+        _autoWindow = new AutoProgramWindow(this, view);
+        _autoWindow.Closed += (_, _) => { _vis.Visibility.Changed -= view.ShowHideChanged; _autoWindow = null; RefreshCategoryFilter(); RefreshAutoToday(); AutoTabUi(); };
         _autoWindow.Show();
+        AutoTabUi();
+    }
+
+    /// <summary>The Auto program, joined to the library and to Settings › Show / hide: for its window, or for the tab of a box.</summary>
+    private AutoProgramView MakeAutoView(bool inTab)
+    {
+        var view = new AutoProgramView(this, _library, _program, _dayLogs, _auto, _playlist, inTab);
+        _vis.AddGrid(view.DayLogGrid, "autolog", "Columns — Auto program day log");
+        _vis.AddGrid(view.DatabaseGrid, "autodatabase", "Columns — Auto program database");
+        view.Connect(() => LibraryRoots.ToList(), ReadDatabaseFolder, () => CategoriesChanged());
+        var keys = AutoProgramView.ShowHideOptions.ToDictionary(o => o, o => _vis.AddExtra("Auto program", o));
+        view.Hidden = o => keys.TryGetValue(o, out var k) && _vis.Visibility.IsHidden(k);
+        view.ShowHideChanged();                 // (it was built before it knew the choices)
+        _vis.Visibility.Changed += view.ShowHideChanged;
+        return view;
     }
 
     /// <summary>Pressing Stop is a decision by the operator: switch auto mode off so it does not start the next track by itself.</summary>

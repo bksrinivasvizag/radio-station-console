@@ -18,6 +18,16 @@ public static partial class RecordingSchedules
     private static partial Regex YmdRegex();
 
     public static bool IsHm(string? s) => s != null && HmRegex().IsMatch(s);
+
+    /// <summary>A time as people type it, as HH:mm: "7:05", "07.05", "705" and "0705" are 07:05, "7" is 07:00, "24:00" is 00:00. Null: not a time.</summary>
+    public static string? TypedTime(string? s)
+    {
+        s = (s ?? "").Trim().Replace('.', ':');
+        if (s.Length is 3 or 4 && s.All(char.IsAsciiDigit)) s = s[..^2] + ":" + s[^2..];
+        else if (s.Length is 1 or 2 && s.All(char.IsAsciiDigit)) s += ":00";
+        if (s.Length == 4) s = "0" + s;
+        return s == "24:00" ? "00:00" : IsHm(s) ? s : null;
+    }
     public static string Ymd(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public static string Hm(DateTime d) => d.ToString("HH:mm", CultureInfo.InvariantCulture);
 

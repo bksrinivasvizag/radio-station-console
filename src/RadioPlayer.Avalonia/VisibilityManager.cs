@@ -31,6 +31,8 @@ public sealed class VisibilityManager
         public string Group = "";
         public readonly List<(string Key, string Label)> Columns = new();
         public WeakReference<DataGrid>? Grid;
+        /// <summary>The columns that have no room now (see <see cref="NoRoomFor"/>).</summary>
+        public readonly HashSet<string> Away = new();
         /// <summary>Each column's width and place as made (for "Reset the widths and order").</summary>
         public readonly List<(DataGridLength Width, int Order)> Made = new();
     }
@@ -359,12 +361,24 @@ public sealed class VisibilityManager
     public bool ColumnHidden(string gridKey, DataGridColumn col)
         => _grids.TryGetValue(gridKey, out var info) && KeyOf(info, col) is { } key && _vis.IsHidden(key);
 
+    /// <summary>
+    /// The columns of a list that have no room now (their header texts): they are left out until this is called again without them.
+    /// The user's own ticks stay as they are.
+    /// </summary>
+    public void NoRoomFor(string gridKey, params string[] headers)
+    {
+        if (!_grids.TryGetValue(gridKey, out var g)) return;
+        g.Away.Clear();
+        foreach (var h in headers) g.Away.Add($"col.{gridKey}.{Vis.Slug(h)}");
+        ApplyColumns(g);
+    }
+
     private void ApplyColumns(GridInfo g)
     {
         if (g.Grid == null || !g.Grid.TryGetTarget(out var grid)) return;
         foreach (var col in grid.Columns)
             if (KeyOf(g, col) is { } key)
-                col.IsVisible = !_vis.IsHidden(key);
+                col.IsVisible = !(_vis.IsHidden(key) || g.Away.Contains(key));
     }
 
     private void FillColumnMenu(ContextMenu menu, GridInfo info)
@@ -496,8 +510,8 @@ public sealed class ShowHideWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.Children.Add(Ui.Text(Ui.KeyText("Untick what you do not need on screen. You can also right-click any control and choose Hide, " +
-                                  "and press Ctrl+Shift+H to come back to this list. The Settings button always stays."), muted: true, size: 12));
+        root.Children.Add(CornerHelp.Room(Ui.Text(Ui.KeyText("Untick what you do not need on screen. You can also right-click any control and choose Hide, " +
+                                  "and press Ctrl+Shift+H to come back to this list. The Settings button always stays."), muted: true, size: 12)));
         var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 4, 0, 0) };
         Grid.SetRow(scroll, 1);
         root.Children.Add(scroll);
@@ -513,6 +527,7 @@ public sealed class ShowHideWindow : Window
 
         Title = "Show / hide";
         Content = root;
+        CornerHelp.Attach(this, WindowHelp.ShowHide);
         Width = 430;
         Height = 620;
         MinWidth = 340;

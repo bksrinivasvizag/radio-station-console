@@ -1,3 +1,4 @@
+using RadioPlayer.Core.Models;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -23,16 +24,16 @@ public partial class MainWindow
 
     private sealed record TabPage(string Id, string Name, FrameworkElement Panel);
 
-    private static readonly string[] AllTabIds = { "playlist", "jingles", "scheduler", "timeline", "log", "library", "favourites", "recent", "most", "youtube", "recorder" };
+    private static readonly string[] AllTabIds = { "playlist", "jingles", "scheduler", "ads", "autoprogram", "timeline", "log", "library", "favourites", "recent", "most", "youtube", "recorder" };
     /// <summary>
     /// New tabs that start hidden (the ⋯ menu of a box, or Settings › Layout, shows them): the playlist starts in the player
     /// box, the Recorder in its own window.
     /// </summary>
-    private static readonly string[] HiddenAtFirst = { "playlist", "recorder" };
+    private static readonly string[] HiddenAtFirst = { "playlist", "recorder", "autoprogram" };
     /// <summary>The tabs there were before the settings remembered which tabs they knew (a tab missing from both boxes was hidden on purpose).</summary>
     private static readonly string[] FirstTabIds = { "jingles", "scheduler", "timeline", "log", "library", "youtube" };
     private static readonly string[] DefaultOrder = { "box1", "player", "box2" };
-    private static readonly string[] DefaultBox1 = { "jingles", "scheduler", "timeline", "log" };
+    private static readonly string[] DefaultBox1 = { "jingles", "scheduler", "ads", "timeline", "log" };
     private static readonly string[] DefaultBox2 = { "library", "favourites", "recent", "most", "youtube" };
 
     /// <summary>Parts of the player box that the ⋯ menu can show or hide (they are ordinary show/hide options).</summary>
@@ -63,11 +64,12 @@ public partial class MainWindow
         {
             new TabPage("jingles", "Jingles", JinglesPanel),
             new TabPage("scheduler", "Scheduler", SchedulerPanel),
+            new TabPage("ads", "Ads", AdsPanel),
             new TabPage("timeline", "Timeline", TimelinePanel),
             new TabPage("log", "Log", LogPanel),
             new TabPage("library", "Library", LibraryPanel),
             new TabPage("youtube", "YouTube", YouTubePanel),
-        }.Prepend(MakePlaylistTab()).Concat(MakeCollectionTabs()).Append(MakeRecorderTab()).ToDictionary(p => p.Id);
+        }.Prepend(MakePlaylistTab()).Concat(MakeCollectionTabs()).Append(MakeRecorderTab()).Append(MakeAutoTab()).ToDictionary(p => p.Id);
 
         foreach (var (grip, id) in new[] { (Box1Grip, "box1"), (PlayerGrip, "player"), (Box2Grip, "box2") })
         {
@@ -125,10 +127,15 @@ public partial class MainWindow
         s.Box1Tabs = Clean(s.Box1Tabs);
         s.Box2Tabs = Clean(s.Box2Tabs);
 
-        // a tab that is new in this version shows up (in box 2, after the Library); a tab the user hid stays hidden
+        // a tab that is new in this version shows up (in box 2, after the Library; the ads beside the Scheduler); a tab the user hid stays hidden
         var known = s.KnownTabs is { Count: > 0 } ? s.KnownTabs : FirstTabIds.ToList();
         foreach (var id in AllTabIds.Where(id => !HiddenAtFirst.Contains(id) && !known.Contains(id) && !s.Box1Tabs.Contains(id) && !s.Box2Tabs.Contains(id)))
         {
+            if (id == "ads" && (s.Box1Tabs.Contains("scheduler") ? s.Box1Tabs : s.Box2Tabs.Contains("scheduler") ? s.Box2Tabs : null) is { } beside)
+            {
+                beside.Insert(beside.IndexOf("scheduler") + 1, id);
+                continue;
+            }
             int at = s.Box2Tabs.IndexOf("youtube");
             if (at < 0) at = s.Box2Tabs.Count;
             s.Box2Tabs.Insert(at, id);
@@ -307,6 +314,7 @@ public partial class MainWindow
         _settings.Box2Width = 30;
         _settings.TopStripSizes = new();
         _settings.TopStripHeight = DefaultStripHeight;
+        _settings.StationLogoSize = LogoSize.Automatic;
         _settings.MetersPlace = _settings.VolumePlace = PlaceSide;
         _settings.Save();
         ApplyLayout();
@@ -762,9 +770,11 @@ public sealed class SettingsWindow : Window
     {
         home.Children.Remove(pages);
         Content = pages;
+        CornerHelp.Attach(this, WindowHelp.Settings);
         Closed += (_, _) =>
         {
             Content = null;
+            (pages.Parent as Panel)?.Children.Remove(pages);         // (it stands in a grid with the ⓘ)
             home.Children.Add(pages);
         };
         KeyDown += (_, e) =>

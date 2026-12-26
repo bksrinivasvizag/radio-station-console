@@ -1,3 +1,5 @@
+using RadioPlayer.Controls;
+using RadioPlayer.Core.Models;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -32,6 +34,7 @@ public static class PromptWindow
             ShowInTaskbar = false
         };
         DarkTitleBar.Apply(win);
+        CornerHelp.Attach(win, WindowHelp.Prompt);
         ok.Click += (_, _) => win.DialogResult = true;
         win.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
         return win.ShowDialog() == true ? box.Text : null;

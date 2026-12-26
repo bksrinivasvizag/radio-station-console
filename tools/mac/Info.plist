@@ -29,5 +29,8 @@
     <!-- the Recorder records from a microphone or sound card input: macOS asks the user once, with this text -->
     <key>NSMicrophoneUsageDescription</key>
     <string>Radio Station Console records from the microphone or sound card input you choose in the Recorder.</string>
+    <!-- a recorder can record what a sound card plays (macOS 14.2 and later): asked once too -->
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Radio Station Console records the sound this Mac plays when you choose a sound card in a recorder.</string>
 </dict>
 </plist>

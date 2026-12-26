@@ -35,6 +35,7 @@ public partial class MainWindow
     private List<PlaylistItem>? _plDragRows;    // the songs being dragged inside the playlist (the drag itself only says "rows")
     private DropLineAdorner? _dropLine;
     private bool _rowRefreshQueued;
+    private bool _plOrderChanged;               // songs changed places and the list on screen does not show it yet
 
     // =================================================================== the rows' look
 
@@ -48,12 +49,35 @@ public partial class MainWindow
         foreach (var i in _playlist.Items) HookPlaylistRow(i);
         _playlist.Items.CollectionChanged += (_, e) =>
         {
+            if (e.Action == NotifyCollectionChangedAction.Move) QueuePlaylistOrder();
             if (e.Action == NotifyCollectionChangedAction.Reset)
                 foreach (var i in _playlist.Items) HookPlaylistRow(i);
             else if (e.NewItems != null)
                 foreach (var i in e.NewItems.OfType<PlaylistItem>()) HookPlaylistRow(i);
             QueuePlaylistRowRefresh();
         };
+    }
+
+    /// <summary>
+    /// Avalonia's DataGrid takes no notice when a song of the list only changes its place (WPF's moves the row): after a drag, the
+    /// arrows, "Play next" or a sort it would go on showing the old order. So it reads the list again, once for all the moves of one
+    /// action; the selection and the scroll position stay.
+    /// </summary>
+    private void QueuePlaylistOrder()
+    {
+        if (_plOrderChanged) return;
+        _plOrderChanged = true;
+        Dispatcher.UIThread.Post(ShowPlaylistOrder, DispatcherPriority.Normal);
+    }
+
+    /// <summary>Shows the songs in their new order now (before one of them is selected or scrolled to).</summary>
+    private void ShowPlaylistOrder()
+    {
+        if (!_plOrderChanged) return;
+        _plOrderChanged = false;
+        PlaylistGrid.CollectionView?.Refresh();
+        PlaylistGrid.UpdateLayout();            // (the rows are laid out again first, or a scroll to a song higher up would be lost)
+        QueuePlaylistRowRefresh();
     }
 
     private static IEnumerable<string> PlaylistRowClasses(PlaylistItem i)
@@ -92,6 +116,7 @@ public partial class MainWindow
 
     private void SelectPlaylistItems(IReadOnlyCollection<PlaylistItem> items)
     {
+        ShowPlaylistOrder();
         PlaylistGrid.SelectedItems.Clear();
         foreach (var i in items) PlaylistGrid.SelectedItems.Add(i);
         if (items.Count > 0) PlaylistGrid.ScrollIntoView(items.First(), null);
@@ -161,8 +186,8 @@ public partial class MainWindow
     private bool IsRowsDrag(DragEventArgs e)
     {
         if (_plDragRows == null) return false;
-        try { return e.DataTransfer.Contains(RowsData); }
-        catch { return false; }
+        try { return e.DataTransfer.Contains(RowsData) || !DragHasPaths(e); }
+        catch { return true; }          // (the songs are known here; the drag itself only says "rows")
     }
 
     private void Playlist_DragOver(object? sender, DragEventArgs e)
@@ -676,6 +701,7 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         menu.Items.Add(PlItem("Add a folder…", "folder", () => AddFolder_Click(this, new RoutedEventArgs())));
         menu.Items.Add(PlItem("Add a folder (plays some songs in turn)…", "folder", AddFolderEntry_Click));
+        menu.Items.Add(PlItem("Add from the database…", "database", () => AddFromDatabase_Click(this, new RoutedEventArgs())));
         menu.Items.Add(PlItem("Save the playlist…", "save", () => SavePlaylist_Click(this, new RoutedEventArgs()), enabled: items.Count > 0));
         menu.Items.Add(new Separator());
         menu.Items.Add(PlItem("Clear the playlist", "trash", () => Clear_Click(this, new RoutedEventArgs()), enabled: items.Count > 0, danger: true));

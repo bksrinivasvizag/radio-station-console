@@ -10,6 +10,8 @@ public sealed class ProgramStore
     private readonly string _file;
 
     public ProgramData Data { get; private set; } = new();
+    /// <summary>Counts up with every <see cref="Save"/>: something may have changed.</summary>
+    public int Version { get; private set; }
 
     public ProgramStore(string? file = null)
     {
@@ -31,6 +33,7 @@ public sealed class ProgramStore
 
     public void Save()
     {
+        Version++;
         SafeFile.Write(_file, JsonSerializer.Serialize(Data, Json));
     }
 }
@@ -50,12 +53,21 @@ public sealed class DayLogStore
 
     public bool Exists(DateTime date) => File.Exists(FileFor(date));
 
+    /// <summary>When the log of a day was written (null: there is none). A later time means it was made again.</summary>
+    public DateTime? Written(DateTime date)
+    {
+        var f = FileFor(date);
+        return File.Exists(f) ? File.GetLastWriteTimeUtc(f) : null;
+    }
+
     public DayLog? Load(DateTime date)
     {
         try
         {
             var f = FileFor(date);
-            return File.Exists(f) ? JsonSerializer.Deserialize<DayLog>(File.ReadAllText(f)) : null;
+            var log = File.Exists(f) ? JsonSerializer.Deserialize<DayLog>(File.ReadAllText(f)) : null;
+            log?.DropFolderSongs();
+            return log;
         }
         catch { return null; }
     }

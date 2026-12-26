@@ -10,7 +10,7 @@ namespace RadioPlayer.Core.Services;
 /// </summary>
 public sealed class LibraryService
 {
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
 
     private const string TrackColumns =
         "t.path, t.title, t.artist, t.album, t.genre, t.year, t.duration_ms, t.kind, t.category_id, COALESCE(c.name, ''), " +
@@ -26,7 +26,8 @@ public sealed class LibraryService
             color      TEXT NOT NULL DEFAULT '',
             sort       INTEGER NOT NULL DEFAULT 0,
             is_default INTEGER NOT NULL DEFAULT 0,
-            UNIQUE(name, kind, list)
+            parent_id  INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(name, kind, list, parent_id)
         );
         """;
 
@@ -123,25 +124,29 @@ public sealed class LibraryService
 
         // categories: songs have four lists (Type, Language, Mood, Voice); the other kinds one list each
         Exec(c, string.Format(CategoriesTable, "categories"));
-        if (!HasColumn(c, "categories", "list"))
+        // (version 4: subcategories — the same name may stand under two categories, so the table is made again with its new rule)
+        bool hadLists = HasColumn(c, "categories", "list");
+        if (!hadLists || !HasColumn(c, "categories", "parent_id"))
         {
-            string color = HasColumn(c, "categories", "color") ? "color" : "''";
+            string Old(string column, string none) => HasColumn(c, "categories", column) ? column : none;
+            string old = $"id, name, kind, {Old("list", "1")}, {Old("color", "''")}, {Old("sort", "0")}, {Old("is_default", "0")}";
             // keep the id counter, so ids of deleted categories are never given out again
             long lastId = ScalarLong(c, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'sqlite_sequence'") > 0
                 ? ScalarLong(c, "SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'categories'") : 0;
             using var tx = c.BeginTransaction();
-            Exec(c, "DROP TABLE IF EXISTS categories_v3", tx);
-            Exec(c, string.Format(CategoriesTable, "categories_v3"), tx);
-            Exec(c, $"INSERT INTO categories_v3 (id, name, kind, color) SELECT id, name, kind, {color} FROM categories", tx);
+            Exec(c, "DROP TABLE IF EXISTS categories_new", tx);
+            Exec(c, string.Format(CategoriesTable, "categories_new"), tx);
+            Exec(c, $"INSERT INTO categories_new (id, name, kind, list, color, sort, is_default) SELECT {old} FROM categories", tx);
             Exec(c, "DROP TABLE categories", tx);
-            Exec(c, "ALTER TABLE categories_v3 RENAME TO categories", tx);
+            Exec(c, "ALTER TABLE categories_new RENAME TO categories", tx);
             if (lastId > 0)
             {
                 Exec(c, $"UPDATE sqlite_sequence SET seq = MAX(seq, {lastId}) WHERE name = 'categories'", tx);
                 Exec(c, $"INSERT INTO sqlite_sequence (name, seq) SELECT 'categories', {lastId} WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'categories')", tx);
             }
-            Exec(c, "UPDATE categories SET sort = (SELECT COUNT(*) FROM categories o WHERE o.kind = categories.kind AND o.list = categories.list " +
-                    "AND o.name COLLATE NOCASE < categories.name COLLATE NOCASE)", tx);
+            if (!hadLists)
+                Exec(c, "UPDATE categories SET sort = (SELECT COUNT(*) FROM categories o WHERE o.kind = categories.kind AND o.list = categories.list " +
+                        "AND o.name COLLATE NOCASE < categories.name COLLATE NOCASE)", tx);
             tx.Commit();
         }
 
@@ -152,6 +157,12 @@ public sealed class LibraryService
                 max_per_track INTEGER NOT NULL DEFAULT 1
             );
             INSERT OR IGNORE INTO category_lists (list, name, max_per_track) VALUES (1, 'Type', 3), (2, 'Language', 1), (3, 'Mood', 1), (4, 'Voice', 1);
+            CREATE TABLE IF NOT EXISTS category_folders (
+                folder      TEXT NOT NULL COLLATE NOCASE,
+                category_id INTEGER NOT NULL,
+                levels      INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (folder, category_id)
+            );
             CREATE TABLE IF NOT EXISTS plays (
                 id        INTEGER PRIMARY KEY AUTOINCREMENT,
                 path      TEXT NOT NULL,
@@ -220,7 +231,7 @@ public sealed class LibraryService
     {
         using var cmd = c.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = "SELECT id, name, kind, color, list, sort, is_default FROM categories" + (kind != null ? " WHERE kind = $k" : "") +
+        cmd.CommandText = "SELECT id, name, kind, color, list, sort, is_default, parent_id FROM categories" + (kind != null ? " WHERE kind = $k" : "") +
                           " ORDER BY kind, list, sort, name COLLATE NOCASE";
         if (kind != null) cmd.Parameters.AddWithValue("$k", (int)kind);
         var list = new List<Category>();
@@ -229,7 +240,7 @@ public sealed class LibraryService
             list.Add(new Category
             {
                 Id = r.GetInt32(0), Name = r.GetString(1), Kind = (TrackKind)r.GetInt32(2), Color = r.GetString(3),
-                List = r.GetInt32(4), Order = r.GetInt32(5), IsDefault = r.GetInt32(6) != 0
+                List = r.GetInt32(4), Order = r.GetInt32(5), IsDefault = r.GetInt32(6) != 0, ParentId = r.GetInt32(7)
             });
         return list;
     }
@@ -237,14 +248,33 @@ public sealed class LibraryService
     private static Dictionary<int, Category> CategoryMap(SqliteConnection c, SqliteTransaction? tx = null)
         => ReadCategories(c, null, tx).ToDictionary(x => x.Id);
 
-    /// <summary>Creates the category, or returns the existing one with the same name, kind and list.</summary>
-    public Category AddCategory(string name, TrackKind kind, string color = "", int list = 1)
+    /// <summary>The categories with their subcategories.</summary>
+    public CategoryTree GetCategoryTree(TrackKind? kind = null) => new(GetCategories(kind));
+
+    /// <summary>The songs of a category used like a folder (<see cref="CategorySource"/>), with its subcategories, without the ones switched off. Null: it is not there.</summary>
+    public IReadOnlyList<string>? SongsOfCategory(string source)
     {
+        var tree = GetCategoryTree();
+        if (CategorySource.Find(source, tree) is not { } cat) return null;
         using var c = Open();
-        return GetOrCreateCategory(c, null, name, kind, color, list);
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT path FROM tracks t WHERE t.kind = $kind AND t.enabled = 1 AND {HasAny(c, tree.WithBelow(cat.Id))}";
+        cmd.Parameters.AddWithValue("$kind", (int)cat.Kind);
+        var paths = new List<string>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) paths.Add(r.GetString(0));
+        return paths;
     }
 
-    private static Category GetOrCreateCategory(SqliteConnection c, SqliteTransaction? tx, string name, TrackKind kind, string color = "", int list = 1)
+    /// <summary>Creates the category (under <paramref name="parentId"/>, 0 = a main category), or returns the one that is there with this name.</summary>
+    public Category AddCategory(string name, TrackKind kind, string color = "", int list = 1, int parentId = 0)
+    {
+        using var c = Open();
+        return GetOrCreateCategory(c, null, name, kind, color, list, parentId);
+    }
+
+    private static Category GetOrCreateCategory(SqliteConnection c, SqliteTransaction? tx, string name, TrackKind kind, string color = "", int list = 1,
+        int parentId = 0)
     {
         name = name.Trim();
         if (kind != TrackKind.Song) list = 1;
@@ -252,26 +282,32 @@ public sealed class LibraryService
         using (var q = c.CreateCommand())
         {
             q.Transaction = tx;
-            q.CommandText = "SELECT id, color, sort, is_default FROM categories WHERE name = $n COLLATE NOCASE AND kind = $k AND list = $l";
+            q.CommandText = "SELECT id, color, sort, is_default FROM categories WHERE name = $n COLLATE NOCASE AND kind = $k AND list = $l AND parent_id = $p";
             q.Parameters.AddWithValue("$n", name);
             q.Parameters.AddWithValue("$k", (int)kind);
             q.Parameters.AddWithValue("$l", list);
+            q.Parameters.AddWithValue("$p", parentId);
             using var r = q.ExecuteReader();
             if (r.Read())
-                return new Category { Id = r.GetInt32(0), Name = name, Kind = kind, Color = r.GetString(1), List = list, Order = r.GetInt32(2), IsDefault = r.GetInt32(3) != 0 };
+                return new Category
+                {
+                    Id = r.GetInt32(0), Name = name, Kind = kind, Color = r.GetString(1), List = list, Order = r.GetInt32(2), IsDefault = r.GetInt32(3) != 0,
+                    ParentId = parentId
+                };
         }
         using var ins = c.CreateCommand();
         ins.Transaction = tx;
-        ins.CommandText = "INSERT INTO categories (name, kind, list, color, sort) " +
-                          "VALUES ($n, $k, $l, $c, (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE kind = $k AND list = $l)); " +
+        ins.CommandText = "INSERT INTO categories (name, kind, list, color, parent_id, sort) " +
+                          "VALUES ($n, $k, $l, $c, $p, (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE kind = $k AND list = $l AND parent_id = $p)); " +
                           "SELECT id, sort FROM categories WHERE rowid = last_insert_rowid();";
         ins.Parameters.AddWithValue("$n", name);
         ins.Parameters.AddWithValue("$k", (int)kind);
         ins.Parameters.AddWithValue("$l", list);
         ins.Parameters.AddWithValue("$c", color);
+        ins.Parameters.AddWithValue("$p", parentId);
         using var rr = ins.ExecuteReader();
         rr.Read();
-        return new Category { Id = rr.GetInt32(0), Name = name, Kind = kind, Color = color, List = list, Order = rr.GetInt32(1) };
+        return new Category { Id = rr.GetInt32(0), Name = name, Kind = kind, Color = color, List = list, Order = rr.GetInt32(1), ParentId = parentId };
     }
 
     public void RenameCategory(int id, string name)
@@ -284,12 +320,13 @@ public sealed class LibraryService
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>True when another value of the same list already has this name.</summary>
-    public bool CategoryNameTaken(string name, TrackKind kind, int list, int exceptId = 0)
+    /// <summary>True when another category of the same list, under the same parent, already has this name.</summary>
+    public bool CategoryNameTaken(string name, TrackKind kind, int list, int exceptId = 0, int parentId = 0)
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM categories WHERE name = $n COLLATE NOCASE AND kind = $k AND list = $l AND id <> $id";
+        cmd.CommandText = "SELECT COUNT(*) FROM categories WHERE name = $n COLLATE NOCASE AND kind = $k AND list = $l AND id <> $id AND parent_id = $p";
+        cmd.Parameters.AddWithValue("$p", parentId);
         cmd.Parameters.AddWithValue("$n", name.Trim());
         cmd.Parameters.AddWithValue("$k", (int)kind);
         cmd.Parameters.AddWithValue("$l", kind == TrackKind.Song ? list : 1);
@@ -331,14 +368,14 @@ public sealed class LibraryService
         tx.Commit();
     }
 
-    /// <summary>Moves a value up (-1) or down (+1) in its list.</summary>
+    /// <summary>Moves a category up (-1) or down (+1) among the ones beside it.</summary>
     public void MoveCategory(int id, int delta)
     {
         using var c = Open();
         var all = ReadCategories(c);
         var me = all.FirstOrDefault(x => x.Id == id);
         if (me == null) return;
-        var list = all.Where(x => x.Kind == me.Kind && x.List == me.List).ToList();
+        var list = new CategoryTree(all).Rows.Select(r => r.Category).Where(x => x.Kind == me.Kind && x.List == me.List && x.ParentId == me.ParentId).ToList();
         int i = list.FindIndex(x => x.Id == id), j = i + delta;
         if (j < 0 || j >= list.Count) return;
         (list[i], list[j]) = (list[j], list[i]);
@@ -355,32 +392,40 @@ public sealed class LibraryService
         tx.Commit();
     }
 
-    /// <summary>Deletes a category and takes it off every track that has it.</summary>
+    /// <summary>Deletes a category with its subcategories and takes them off every track (the tracks stay in the library).</summary>
     public void DeleteCategory(int id)
     {
         using var c = Open();
         var map = CategoryMap(c);
+        var gone = new CategoryTree(map.Values).WithBelow(id);
         using var tx = c.BeginTransaction();
         var changes = new List<(string Path, List<int> Ids)>();
         using (var q = c.CreateCommand())
         {
             q.Transaction = tx;
-            q.CommandText = "SELECT path, cats FROM tracks WHERE cats LIKE $like OR category_id = $id";
-            q.Parameters.AddWithValue("$like", $"%|{id}|%");
-            q.Parameters.AddWithValue("$id", id);
+            q.CommandText = $"SELECT path, cats FROM tracks WHERE {HasAny(c, gone, "")}";
             using var r = q.ExecuteReader();
-            while (r.Read()) changes.Add((r.GetString(0), ParseCats(r.GetString(1)).Where(x => x != id).ToList()));
+            while (r.Read()) changes.Add((r.GetString(0), ParseCats(r.GetString(1)).Where(x => !gone.Contains(x)).ToList()));
         }
-        map.Remove(id);
+        foreach (var x in gone) map.Remove(x);
         foreach (var (path, ids) in changes) WriteCats(c, tx, path, ids, map);
-        using (var d = c.CreateCommand())
-        {
-            d.Transaction = tx;
-            d.CommandText = "DELETE FROM categories WHERE id = $id";
-            d.Parameters.AddWithValue("$id", id);
-            d.ExecuteNonQuery();
-        }
+        string all = string.Join(", ", gone);
+        Exec(c, $"DELETE FROM categories WHERE id IN ({all})", tx);
+        Exec(c, $"DELETE FROM category_folders WHERE category_id IN ({all})", tx);
         tx.Commit();
+    }
+
+    private static int _sets;
+
+    /// <summary>
+    /// The condition "the track has one of these categories", asked with a function of our own: a category may have thousands of
+    /// subcategories (a folder for each film), more than SQLite takes in one chain of ORs.
+    /// </summary>
+    private static string HasAny(SqliteConnection c, HashSet<int> ids, string t = "t.")
+    {
+        string name = $"has_any_{Interlocked.Increment(ref _sets)}";
+        c.CreateFunction(name, (string? cats, int main) => ids.Contains(main) || ParseCats(cats).Any(ids.Contains), isDeterministic: true);
+        return $"{name}({t}cats, {t}category_id)";
     }
 
     /// <summary>How many tracks (enabled or not) have each category.</summary>
@@ -394,6 +439,33 @@ public sealed class LibraryService
         while (r.Read())
             foreach (var id in ParseCats(r.GetString(0)))
                 counts[id] = counts.TryGetValue(id, out var n) ? n + 1 : 1;
+        return counts;
+    }
+
+    /// <summary>How many tracks (enabled or not) each category holds together with its subcategories; a track counts once.</summary>
+    public IReadOnlyDictionary<int, int> CountInTree()
+    {
+        using var c = Open();
+        var tree = new CategoryTree(ReadCategories(c));
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT cats, COUNT(*) FROM tracks WHERE cats <> '' GROUP BY cats";
+        var counts = new Dictionary<int, int>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            foreach (var id in tree.WithAbove(ParseCats(r.GetString(0))))
+                counts[id] = counts.GetValueOrDefault(id) + r.GetInt32(1);
+        return counts;
+    }
+
+    /// <summary>How many tracks of each kind there are, and how many of them are in no category.</summary>
+    public IReadOnlyDictionary<TrackKind, (int All, int Loose)> CountByKind()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT kind, COUNT(*), SUM(cats = '') FROM tracks GROUP BY kind";
+        var counts = new Dictionary<TrackKind, (int, int)>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) counts[(TrackKind)r.GetInt32(0)] = (r.GetInt32(1), r.GetInt32(2));
         return counts;
     }
 
@@ -467,6 +539,225 @@ public sealed class LibraryService
         cmd.ExecuteNonQuery();
     }
 
+    // ------------------------------------------------------------------ filling the database: folders and files into a category
+
+    /// <summary>The folders that fill categories.</summary>
+    public IReadOnlyList<CategoryFolder> GetCategoryFolders()
+    {
+        using var c = Open();
+        return ReadFolders(c);
+    }
+
+    private static List<CategoryFolder> ReadFolders(SqliteConnection c, SqliteTransaction? tx = null)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT folder, category_id, levels FROM category_folders ORDER BY folder COLLATE NOCASE";
+        var list = new List<CategoryFolder>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(new CategoryFolder(r.GetString(0), r.GetInt32(1), r.GetInt32(2)));
+        return list;
+    }
+
+    /// <summary>
+    /// Makes a folder fill a category: its tracks that are in the library get the category (and its kind) now, and the files a scan finds
+    /// in it from now on get it too. <paramref name="levels"/> = how many levels of its subfolders become subcategories.
+    /// Returns how many tracks changed.
+    /// </summary>
+    public int AddFolderToCategory(string folder, int categoryId, int levels = CategoryFolder.AllLevels)
+    {
+        folder = Path.TrimEndingDirectorySeparator(folder.Trim());
+        using var c = Open();
+        using (var ins = c.CreateCommand())
+        {
+            ins.CommandText = "INSERT INTO category_folders (folder, category_id, levels) VALUES ($f, $c, $l) ON CONFLICT(folder, category_id) DO UPDATE SET levels = $l";
+            ins.Parameters.AddWithValue("$f", folder);
+            ins.Parameters.AddWithValue("$c", categoryId);
+            ins.Parameters.AddWithValue("$l", Math.Max(0, levels));
+            ins.ExecuteNonQuery();
+        }
+        var paths = new List<string>();
+        using (var q = c.CreateCommand())
+        {
+            q.CommandText = "SELECT path FROM tracks WHERE path LIKE $in ESCAPE '\\' ORDER BY path COLLATE NOCASE";
+            q.Parameters.AddWithValue("$in", EscapeLike(folder + Path.DirectorySeparatorChar) + "%");
+            using var r = q.ExecuteReader();
+            while (r.Read()) paths.Add(r.GetString(0));
+        }
+        var link = new CategoryFolder(folder, categoryId, levels);
+        var subs = new Dictionary<(int, string), Category>();
+        return PutAll(c, paths, (tx, path, map) => PlaceIn(c, tx, link, path, map, subs));
+    }
+
+    /// <summary>New files of the folder no longer get the category; the tracks that have it keep it.</summary>
+    public void RemoveCategoryFolder(string folder, int categoryId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM category_folders WHERE folder = $f AND category_id = $c";
+        cmd.Parameters.AddWithValue("$f", folder);
+        cmd.Parameters.AddWithValue("$c", categoryId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Puts audio files into a category; files that are not in the library yet are added to it. Returns how many tracks changed.</summary>
+    public int AddFilesToCategory(IEnumerable<string> files, int categoryId, IProgress<string>? progress = null)
+    {
+        using var c = Open();
+        var list = files.Where(f => TrackInfo.IsAudioFile(f) && File.Exists(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (list.Count == 0 || CategoryMap(c).GetValueOrDefault(categoryId) is not { } cat) return 0;
+        var known = new HashSet<string>(AllPaths(), StringComparer.OrdinalIgnoreCase);
+        // (reading a file's tags can take long: outside the transaction, which locks the database for the songs going on air)
+        var fresh = new List<(TrackInfo Info, long Mtime)>();
+        foreach (var f in list.Where(f => !known.Contains(f)))
+        {
+            progress?.Report(f);
+            fresh.Add((TrackInfo.Read(f), File.GetLastWriteTimeUtc(f).Ticks));
+        }
+        using (var tx = c.BeginTransaction())
+        {
+            foreach (var (info, mtime) in fresh) Upsert(c, tx, info, mtime, cat.Kind, new[] { categoryId });
+            tx.Commit();
+        }
+        return fresh.Count + PutAll(c, list.Where(known.Contains).ToList(), (_, _, _) => categoryId);
+    }
+
+    /// <summary>Takes tracks out of a category and its subcategories (they stay in the library). Returns how many tracks changed.</summary>
+    public int TakeOutOfCategory(IEnumerable<string> paths, int categoryId)
+    {
+        using var c = Open();
+        var map = CategoryMap(c);
+        var those = new CategoryTree(map.Values).WithBelow(categoryId);
+        int n = 0;
+        using var tx = c.BeginTransaction();
+        foreach (var path in paths)
+        {
+            var (ids, _) = PlaceOf(c, tx, path);
+            if (ids == null || ids.RemoveAll(those.Contains) == 0) continue;
+            WriteCats(c, tx, path, ids, map);
+            n++;
+        }
+        tx.Commit();
+        return n;
+    }
+
+    /// <summary>Gives each track the category that <paramref name="place"/> names, a thousand tracks at a time (each time locks the database shortly).</summary>
+    private static int PutAll(SqliteConnection c, IReadOnlyList<string> paths, Func<SqliteTransaction, string, Dictionary<int, Category>, int> place)
+    {
+        var max = MaxPerList(c);
+        int n = 0;
+        foreach (var batch in paths.Chunk(1000))
+        {
+            using var tx = c.BeginTransaction();
+            var map = CategoryMap(c, tx);
+            foreach (var path in batch)
+            {
+                int id = place(tx, path, map);
+                if (!map.TryGetValue(id, out var cat)) continue;
+                var (ids, kind) = PlaceOf(c, tx, path);
+                if (ids == null) continue;
+                var before = ids.ToList();
+                if (kind != cat.Kind)
+                {
+                    ids.Clear();                      // (the old kind's categories do not fit the new kind)
+                    using var k = c.CreateCommand();
+                    k.Transaction = tx;
+                    k.CommandText = "UPDATE tracks SET kind = $k WHERE path = $p";
+                    k.Parameters.AddWithValue("$k", (int)cat.Kind);
+                    k.Parameters.AddWithValue("$p", path);
+                    k.ExecuteNonQuery();
+                }
+                ids = PutIn(ids, cat, map, max);
+                if (kind == cat.Kind && ids.SequenceEqual(before)) continue;
+                WriteCats(c, tx, path, ids, map);
+                n++;
+            }
+            tx.Commit();
+        }
+        return n;
+    }
+
+    private static (List<int>? Ids, TrackKind Kind) PlaceOf(SqliteConnection c, SqliteTransaction tx, string path)
+    {
+        using var q = c.CreateCommand();
+        q.Transaction = tx;
+        q.CommandText = "SELECT cats, category_id, kind FROM tracks WHERE path = $p";
+        q.Parameters.AddWithValue("$p", path);
+        using var r = q.ExecuteReader();
+        if (!r.Read()) return (null, TrackKind.Song);
+        var ids = ParseCats(r.GetString(0));
+        if (ids.Count == 0 && r.GetInt32(1) != 0) ids.Add(r.GetInt32(1));
+        return (ids, (TrackKind)r.GetInt32(2));
+    }
+
+    /// <summary>
+    /// Adds a category to a track's own. It replaces a category above it ("Telugu" when it goes into "Telugu › Old"); a list that takes
+    /// one value takes the new one, and a list that takes a few drops the oldest when it is full.
+    /// </summary>
+    private static List<int> PutIn(List<int> ids, Category cat, Dictionary<int, Category> map, IReadOnlyDictionary<int, int> maxPerList)
+    {
+        var above = new HashSet<int>();
+        for (var p = cat; p.ParentId != 0 && map.TryGetValue(p.ParentId, out var up) && above.Add(up.Id); p = up) { }
+        bool Under(int id)
+        {
+            int steps = 0;
+            for (var p = map.GetValueOrDefault(id); p != null && steps++ <= map.Count; p = map.GetValueOrDefault(p.ParentId)) if (p.Id == cat.Id) return true;
+            return false;
+        }
+        if (ids.Any(Under)) return ids;                                   // (already in it, or in a subcategory of it)
+        var list = ids.Where(id => !above.Contains(id)).ToList();
+        if (cat.Kind == TrackKind.Song)
+        {
+            var same = list.Where(id => map.TryGetValue(id, out var x) && x.List == cat.List).ToList();
+            foreach (var extra in same.Take(same.Count + 1 - Math.Max(1, maxPerList.GetValueOrDefault(cat.List, 1)))) list.Remove(extra);
+        }
+        list.Add(cat.Id);
+        return list;
+    }
+
+    private static Dictionary<int, int> MaxPerList(SqliteConnection c)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT list, max_per_track FROM category_lists";
+        var max = new Dictionary<int, int>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) max[r.GetInt32(0)] = Math.Max(1, r.GetInt32(1));
+        return max;
+    }
+
+    /// <summary>The category a file of a linked folder belongs to; the subcategories of its subfolders are made when they are not there.</summary>
+    /// <param name="subs">The subcategories found or made so far, by their parent and name.</param>
+    private static int PlaceIn(SqliteConnection c, SqliteTransaction tx, CategoryFolder link, string file, Dictionary<int, Category> map,
+        Dictionary<(int, string), Category> subs)
+    {
+        if (!map.TryGetValue(link.CategoryId, out var cat)) return 0;
+        var parts = file[(link.Folder.Length + 1)..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < Math.Min(parts.Length - 1, link.Levels); i++)
+        {
+            string name = parts[i].Trim();
+            if (!subs.TryGetValue((cat.Id, name.ToLowerInvariant()), out var sub))
+            {
+                sub = GetOrCreateCategory(c, tx, name, cat.Kind, cat.Color, cat.List, cat.Id);
+                map[sub.Id] = sub;
+                subs[(cat.Id, name.ToLowerInvariant())] = sub;
+            }
+            cat = sub;
+        }
+        return cat.Id;
+    }
+
+    /// <summary>Kind and categories of a new file that lies in linked folders (the nearest folder counts, one for each list); null when it lies in none.</summary>
+    private static (TrackKind Kind, List<int> Ids)? PlaceNew(SqliteConnection c, SqliteTransaction tx, IReadOnlyList<CategoryFolder> links, string file,
+        Dictionary<int, Category> map, Dictionary<(int, string), Category> subs)
+    {
+        var here = links.Where(l => map.ContainsKey(l.CategoryId) && CategoryMatch.IsIn(l.Folder, file)).OrderByDescending(l => l.Folder.Length).ToList();
+        if (here.Count == 0) return null;
+        var kind = map[here[0].CategoryId].Kind;
+        var ids = here.Where(l => map[l.CategoryId].Kind == kind).GroupBy(l => map[l.CategoryId].List)
+                      .Select(g => PlaceIn(c, tx, g.First(), file, map, subs)).ToList();
+        return (kind, ids.OrderBy(id => map[id].List).ToList());
+    }
+
     // ------------------------------------------------------------------ scanning / mass import
 
     public Task<int> ScanAsync(IEnumerable<string> folders, IProgress<string>? progress = null, CancellationToken ct = default)
@@ -501,10 +792,16 @@ public sealed class LibraryService
             {
                 if (read.Count == 0) return;
                 using var tx = c.BeginTransaction();
+                // a plain scan (no kind or category asked for): the files of a folder that fills a category go into it
+                bool plain = options is { Kind: TrackKind.Song, Lists: null, By: CategorizeBy.Fixed or CategorizeBy.Leave, CategoryId: 0 };
+                var links = plain ? ReadFolders(c, tx) : new List<CategoryFolder>();
+                var map = links.Count > 0 ? CategoryMap(c, tx) : new Dictionary<int, Category>();
+                var subs = new Dictionary<(int, string), Category>();
                 foreach (var (root, file, info, mtime, isNew) in read)
                 {
-                    var categories = isNew ? ResolveCategories(c, tx, options, root, file, info, categoryCache) : new List<int>();
-                    Upsert(c, tx, info, mtime, options.Kind, categories, options.AutoPick, options.Bookmark);
+                    var linked = isNew && links.Count > 0 ? PlaceNew(c, tx, links, file, map, subs) : null;
+                    var categories = linked?.Ids ?? (isNew ? ResolveCategories(c, tx, options, root, file, info, categoryCache) : new List<int>());
+                    Upsert(c, tx, info, mtime, linked?.Kind ?? options.Kind, categories, options.AutoPick, options.Bookmark);
                 }
                 tx.Commit();
                 read.Clear();
@@ -598,7 +895,7 @@ public sealed class LibraryService
     {
         using var q = c.CreateCommand();
         q.Transaction = tx;
-        q.CommandText = "SELECT id FROM categories WHERE name = $n COLLATE NOCASE AND kind = $k AND list = $l";
+        q.CommandText = "SELECT id FROM categories WHERE name = $n COLLATE NOCASE AND kind = $k AND list = $l ORDER BY parent_id LIMIT 1";
         q.Parameters.AddWithValue("$n", name.Trim());
         q.Parameters.AddWithValue("$k", (int)kind);
         q.Parameters.AddWithValue("$l", kind == TrackKind.Song ? list : 1);
@@ -709,20 +1006,16 @@ public sealed class LibraryService
             cmd.Parameters.AddWithValue($"$t{i}", "%" + EscapeLike(terms[i]) + "%");
         }
         if (q.Kind != null) { where.Add("t.kind = $kind"); cmd.Parameters.AddWithValue("$kind", (int)q.Kind); }
+        string In(int id) => HasAny(cmd.Connection!, new CategoryTree(map.Values).WithBelow(id));
         if (q.CategoryId == 0) where.Add("t.cats = ''");
-        else if (q.CategoryId != null) { where.Add("t.cats LIKE $cat"); cmd.Parameters.AddWithValue("$cat", $"%|{q.CategoryId.Value}|%"); }
+        else if (q.CategoryId != null) where.Add(In(q.CategoryId.Value));
         if (q.Lists != null)
             foreach (var (list, id) in q.Lists)
             {
-                if (id > 0)
-                {
-                    where.Add($"t.cats LIKE $l{list}");
-                    cmd.Parameters.AddWithValue($"$l{list}", $"%|{id}|%");
-                    continue;
-                }
+                if (id > 0) { where.Add(In(id)); continue; }
                 // nothing from this list: none of its values
-                var ids = map.Values.Where(x => x.List == list && (q.Kind == null || x.Kind == q.Kind)).Select(x => x.Id).ToList();
-                if (ids.Count > 0) where.Add("NOT (" + string.Join(" OR ", ids.Select(x => $"t.cats LIKE '%|{x}|%'")) + ")");
+                var ids = map.Values.Where(x => x.List == list && (q.Kind == null || x.Kind == q.Kind)).Select(x => x.Id).ToHashSet();
+                if (ids.Count > 0) where.Add("NOT " + HasAny(cmd.Connection!, ids));
             }
         if (q.OnlyBookmarked) where.Add("t.bookmarked = 1");
         if (!string.IsNullOrWhiteSpace(q.InFolder))
@@ -802,7 +1095,7 @@ public sealed class LibraryService
 
     /// <summary>
     /// Tracks the auto scheduler may pick from: enabled and allowed for AUTO.
-    /// Category 0 = any category of that kind; otherwise tracks that have the category.
+    /// Category 0 = any category of that kind; otherwise tracks that have the category or a subcategory of it.
     /// </summary>
     public IReadOnlyList<LibraryTrack> GetCandidates(TrackKind kind, int categoryId = 0, string? artist = null)
     {
@@ -810,7 +1103,7 @@ public sealed class LibraryService
         using var cmd = c.CreateCommand();
         var where = new List<string> { "t.kind = $kind", "t.enabled = 1", "t.auto_ok = 1" };
         cmd.Parameters.AddWithValue("$kind", (int)kind);
-        if (categoryId != 0) { where.Add("(t.cats LIKE $cat OR t.category_id = $catId)"); cmd.Parameters.AddWithValue("$cat", $"%|{categoryId}|%"); cmd.Parameters.AddWithValue("$catId", categoryId); }
+        if (categoryId != 0) where.Add(HasAny(c, new CategoryTree(CategoryMap(c).Values).WithBelow(categoryId)));
         if (!string.IsNullOrWhiteSpace(artist)) { where.Add("t.artist = $artist COLLATE NOCASE"); cmd.Parameters.AddWithValue("$artist", artist.Trim()); }
         cmd.CommandText = $"SELECT {TrackColumns} {TrackFrom} WHERE {string.Join(" AND ", where)}";
         return ReadTracks(cmd, CategoryMap(c));
@@ -819,6 +1112,7 @@ public sealed class LibraryService
     private static List<LibraryTrack> ReadTracks(SqliteCommand cmd, IReadOnlyDictionary<int, Category> map)
     {
         var list = new List<LibraryTrack>();
+        var tree = new CategoryTree(map.Values);
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
@@ -827,7 +1121,7 @@ public sealed class LibraryService
             if (ids.Count == 0 && r.GetInt32(8) != 0) ids.Add(r.GetInt32(8));
             var tags = new List<CategoryTag>();
             foreach (var id in ids)
-                if (map.TryGetValue(id, out var cat)) tags.Add(new CategoryTag(id, cat.Name, cat.Color, cat.List));
+                if (map.TryGetValue(id, out var cat)) tags.Add(new CategoryTag(id, tree.PathOf(id), cat.Color, cat.List));
             list.Add(new LibraryTrack
             {
                 CategoryIds = ids,

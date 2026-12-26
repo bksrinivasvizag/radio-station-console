@@ -1,3 +1,5 @@
+using RadioPlayer.Controls;
+using RadioPlayer.Core.Models;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -23,7 +25,7 @@ public partial class MainWindow
         _remoteHost.VolumeChanged += v => SetMasterVolume(v / 100.0);
         _remoteHost.LoopChanged += on => RepeatCheck.IsChecked = on;
         _remoteHost.AutoModeChanged += _ => { UpdateAutoButton(); ShowAutoStatus(); };
-        _remoteHost.Message += text => SetStatus("Remote: " + text);
+        // (its Message is for the phones: the main window shows the same words by itself, without "Remote")
 
         _remote = new RemoteServer(_remoteHost, new RemoteOptions
         {
@@ -137,6 +139,7 @@ public partial class MainWindow
         close.IsDefault = true;
         root.Children.Add(Ui.ButtonBar(close));
         var win = Ui.Dialog(this, "Remote control QR code", 400, 200, root, resizable: false);
+        CornerHelp.Attach(win, WindowHelp.RemoteQr);
         win.SizeToContent = SizeToContent.Height;
         close.Click += (_, _) => win.Close();
         win.ShowDialog();

@@ -19,6 +19,7 @@ public sealed class CategoryPicker
     private readonly int? _onlyList;
     private IReadOnlyList<CategoryList> _lists = Array.Empty<CategoryList>();
     private List<Category> _cats = new();
+    private CategoryTree _tree = new(Array.Empty<Category>());
     private readonly Dictionary<int, List<int>> _chosen = new();
     private readonly Dictionary<int, bool> _ticked = new();
     private readonly Dictionary<int, bool> _addMode = new();
@@ -39,7 +40,8 @@ public sealed class CategoryPicker
     {
         Kind = kind;
         _lists = _lib.GetCategoryLists();
-        _cats = _lib.GetCategories(kind).ToList();
+        _tree = _lib.GetCategoryTree(kind);
+        _cats = _tree.Rows.Select(r => r.Category).ToList();
         _chosen.Clear();
         foreach (var id in ids)
             if (_cats.FirstOrDefault(c => c.Id == id) is { } c)
@@ -113,17 +115,28 @@ public sealed class CategoryPicker
         {
             var c = values.FirstOrDefault(v => v.Id == id);
             if (c == null) continue;
-            wrap.Children.Add(CategoryUi.Chip(c.Name, c.Color, () => { chosen.Remove(id); Touch(list); }));
+            wrap.Children.Add(CategoryUi.Chip(_tree.PathOf(id), c.Color, () => { chosen.Remove(id); Touch(list); }));
         }
         int max = MaxOf(list);
         var rest = values.Where(v => !chosen.Contains(v.Id)).ToList();
         if (values.Count == 0)
-            wrap.Children.Add(Hint("No values yet: add them in Settings › Categories."));
+            wrap.Children.Add(Hint("No values yet: add them in Auto program › Database."));
         else if (chosen.Count < max && rest.Count > 0)
         {
             var add = new Button { Content = "+ Add", Theme = Ui.Theme("SmallButton"), Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(0, 0, 6, 6) };
             add.Click += (_, _) =>
             {
+                if (values.Count > 20 || values.Any(v => v.ParentId != 0))        // (too many for a menu: the tree, with a search)
+                {
+                    var over = (TopLevel.GetTopLevel(add) as Window)!;
+                    var ids = LibraryChooser.Categories(over, _lib, Kind, list, NameOf(list), chosen, null);
+                    if (ids == null) return;
+                    if (ids.Count > max) Ui.Warn(over, $"Up to {max} can be chosen here. Taken: {string.Join(", ", ids.Take(max).Select(_tree.PathOf))}.");
+                    chosen.Clear();
+                    chosen.AddRange(ids.Take(max));
+                    Touch(list);
+                    return;
+                }
                 var menu = new ContextMenu();
                 foreach (var v in rest)
                 {
@@ -161,10 +174,10 @@ public sealed class CategoryPicker
     {
         var box = new ComboBox { DisplayMemberBinding = new Binding(nameof(ComboItem<int>.Text)) };
         box.Items.Add(new ComboItem<int>(0, "(none)"));
-        foreach (var v in values) box.Items.Add(new ComboItem<int>(v.Id, v.Name));
+        foreach (var v in values) box.Items.Add(new ComboItem<int>(v.Id, _tree.PathOf(v.Id)));
         int sel = Chosen(list).FirstOrDefault();
         box.SelectedItem = box.Items.OfType<ComboItem<int>>().FirstOrDefault(i => i.Value == sel) ?? box.Items[0];
-        if (values.Count == 0) ToolTip.SetTip(box, "No values yet: add them in Settings › Categories.");
+        if (values.Count == 0) ToolTip.SetTip(box, "No values yet: add them in Auto program › Database.");
         box.SelectionChanged += (_, _) =>
         {
             int id = (box.SelectedItem as ComboItem<int>)?.Value ?? 0;

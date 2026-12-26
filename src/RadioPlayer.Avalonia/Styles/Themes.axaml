@@ -59,10 +59,11 @@
     <!-- ============ tabs: text headers with an accent underline ============ -->
     <ControlTheme x:Key="{x:Type TabItem}" TargetType="TabItem">
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="Padding" Value="16,9"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Template">
             <ControlTemplate>
-                <Border Name="bd" Padding="16,9" Margin="0,0,2,0" Background="Transparent"
+                <Border Name="bd" Padding="{TemplateBinding Padding}" Margin="0,0,2,0" Background="Transparent"
                         BorderThickness="0,0,0,2" BorderBrush="Transparent" Cursor="Hand">
                     <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
                                       FontWeight="SemiBold"/>

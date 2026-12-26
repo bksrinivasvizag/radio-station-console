@@ -1,3 +1,4 @@
+using RadioPlayer.Core.Models;
 using System.Globalization;
 using System.IO;
 using Avalonia;
@@ -469,7 +470,9 @@ public partial class MainWindow
         var title = new TextBlock { Text = win.Title, FontSize = 12, Opacity = 0.85, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         var min = RecBarButton("minimize", "Minimize", () => win.WindowState = WindowState.Minimized);
         var close = RecBarButton("x", "Close (a recording goes on)", () => win.Close());
-        AddCell(bar, icon, 0, 0); AddCell(bar, title, 0, 1); AddCell(bar, min, 0, 3); AddCell(bar, close, 0, 4);
+        var help = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        CornerHelp.Attach(win, WindowHelp.Recorder, help);
+        AddCell(bar, icon, 0, 0); AddCell(bar, title, 0, 1); AddCell(bar, help, 0, 2); AddCell(bar, min, 0, 3); AddCell(bar, close, 0, 4);
         // (WPF: WindowChrome's caption) the bar moves the window; its buttons stay buttons
         bar.PointerPressed += (_, e) =>
         {
@@ -569,7 +572,7 @@ public partial class MainWindow
               + (stopAt is { } s2 ? $" · stops by itself at {s2:HH:mm}" : "")
               + (silent ? " · nothing has come in for a while — is the microphone on?" : "")
             : _recProblem.Length > 0 ? _recProblem
-            : _recFormatNote.Length > 0 ? _recFormatNote                 // (MAC: MP3 can't be written: said until the next recording)
+            : _recFormatNote.Length > 0 ? _recFormatNote                 // (MAC: a format that can't be written: said until the next recording)
             : _rec.IsListening ? "Ready — the meters show the sound coming in"
             : "Opening the sound input…";
         _rwStatus.SetResourceReference(TextBlock.ForegroundProperty,
@@ -837,9 +840,12 @@ public partial class MainWindow
         _rsList = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         root.Children.Add(_rsList);
         var close = Ui.Button("Close", (_, _) => _recSchedWin?.Close(), minWidth: 80);
-        root.Children.Add(Ui.ButtonBar(close));
+        var rack = Ui.Button("Recorders 1, 2, 3…", (_, _) => OpenRack());
+        ToolTip.SetTip(rack, "Three more recorders, each with its own times, sound, format and folder. They can all record at the same time.");
+        root.Children.Add(Ui.ButtonBar(rack, close));
         var win = Ui.Dialog(this, "Recording schedules", 560, 420,
                             new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root });
+        CornerHelp.Attach(win, WindowHelp.RecSchedules, head);
         win.SizeToContent = SizeToContent.Height;
         win.MaxHeight = RecWorkAreaHeight() - 40;
         win.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Escape) win.Close(); }, RoutingStrategies.Tunnel);
@@ -931,8 +937,8 @@ public partial class MainWindow
         var root = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
         var nameBox = new TextBox { Text = it.Name, MaxLength = 60 };
         ToolTip.SetTip(nameBox, "For example: Murli class");
-        root.Children.Add(Ui.Row("Name", nameBox, 90));
-        Info.AddTo(root, "The name it has in the lists. What it records from, the format and the folder are in Settings › Recording.");
+        var nameRow = Ui.Row("Name", nameBox, 90);
+        root.Children.Add(nameRow);
 
         // file name
         root.Children.Add(Ui.Caption("File name", topMargin: 12));
@@ -1145,6 +1151,7 @@ public partial class MainWindow
         Render();
         dlg = Ui.Dialog(owner, existing == null ? "New recording schedule" : "Edit recording schedule", 600, 700,
                         new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root });
+        CornerHelp.Attach(dlg, WindowHelp.RecSchedule, nameRow);
         dlg.SizeToContent = SizeToContent.Height;
         dlg.MaxHeight = RecWorkAreaHeight() - 40;
         dlg.Tag = OpLockedTag;                  // (the operator lock stays open while it is up)

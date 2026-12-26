@@ -43,6 +43,10 @@ public sealed class TrackVoice : ISampleProvider, IDisposable
 
     public string Path { get; }
     public object? Tag { get; set; }
+    /// <summary>It plays whole: nothing is mixed into its start or its end (ads).</summary>
+    public bool NoMix { get; set; }
+    /// <summary>How loud it plays against its file (1: as it is).</summary>
+    public float Level { get; set; } = 1f;
     public TimeSpan Length { get; }
     public WaveFormat WaveFormat { get; }
 
@@ -294,6 +298,8 @@ public sealed class TrackVoice : ISampleProvider, IDisposable
 
             int n = _src.Read(buffer, offset, count);
             int frames = n / Channels;
+            float level = Level;
+            if (level != 1f) for (int i = offset; i < offset + n; i++) buffer[i] = Math.Clamp(buffer[i] * level, -1f, 1f);
 
             if (_fading || _gain != 1f)
             {

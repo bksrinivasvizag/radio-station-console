@@ -16,7 +16,7 @@
     <Product>Radio Station Console</Product>
     <AssemblyTitle>Radio Station Console</AssemblyTitle>
     <Description>Radio station automation: library, clock scheduler, live assist, YouTube and remote control</Description>
-    <Version>1.1.4</Version>
+    <Version>1.1.4.10</Version>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <!-- (on Windows, only for looking at the window with real sound: Windows' sound cards are reached through COM) -->

@@ -1,3 +1,4 @@
+using RadioPlayer.Controls;
 using System.IO;
 using System.Text;
 using Avalonia;
@@ -27,6 +28,8 @@ public partial class MainWindow
     private readonly DispatcherTimer _schedClock = new() { Interval = TimeSpan.FromSeconds(1) };
     private Dictionary<string, string> _schedEditorKeys = new();
     private string _comingUpSig = "";
+    private ScheduleCalendarWindow? _schedCalendar;
+    private ScheduleLengths? _schedLengths;
     private Window? _schedHistoryWin;
     private TextBox _shFind = null!;
     private ListBox _shList = null!;
@@ -119,11 +122,11 @@ public partial class MainWindow
         GridRowStyler.Refresh(ScheduleGrid);
     }
 
-    private void EditSchedule(ScheduledEvent? existing)
+    private void EditSchedule(ScheduledEvent? existing, SchedulePreset? preset = null, Window? over = null)
     {
         if (!SchedOk()) return;
-        Window owner = _settingsWindow is { IsVisible: true } s ? s : this;
-        var win = new EventEditorWindow(existing, EditorHost());
+        Window owner = over ?? (_settingsWindow is { IsVisible: true } s ? s : this);
+        var win = new EventEditorWindow(existing, EditorHost(), preset);
         if (Ui.ShowDialog(win, owner) != true) return;
         string msg = _scheduler.Upsert(win.Result, existing);
         SetStatus(msg);
@@ -143,6 +146,7 @@ public partial class MainWindow
         {
             Scheduler = _scheduler,
             Search = q => _library.Search(q, 60),
+            FromDatabase = over => LibraryChooser.FromDatabase(over, _library, "Add from the database to the running order", null, null)?.Sources,
             Playing = () => _playlist.CurrentItem is { } cur ? (cur.Path, cur.Artist.Length > 0 ? $"{cur.Artist} - {cur.Title}" : cur.Title) : null,
             MainCardName = mainName,
             OtherCards = all.Where(d => d.Id != mainId && d.Id.Length > 0).ToList(),
@@ -178,7 +182,7 @@ public partial class MainWindow
     {
         if (ev.Source == ScheduleSource.Songs && ev.Songs.Count == 0) { SetStatus($"“{NameOf(ev)}” has no songs yet", true); return; }
         _scheduler.RunNow(ev);
-        SetStatus($"Playing “{NameOf(ev)}” now, to try it{(ev.IsFolder ? " — a folder's songs are not counted" : "")}");
+        SetStatus($"Playing “{NameOf(ev)}” now, to try it{(ev.HasFolders ? " — a folder's songs are not counted" : "")}");
     }
 
     private void SchedStop_Click(object? sender, RoutedEventArgs e)
@@ -227,6 +231,7 @@ public partial class MainWindow
     private void SchedClockTick()
     {
         var now = DateTime.Now;
+        AdsTick(now);
         if (now.Second % 15 == 0) ComingUpUi();
         if (_runner.IsRunning || SchedNowBox.IsVisible) SchedNowUi();
     }
@@ -239,29 +244,25 @@ public partial class MainWindow
         IReadOnlyList<ScheduleOccurrence> list;
         try { list = _scheduler.Upcoming(now, now.AddHours(1)).Take(8).ToList(); } catch { list = Array.Empty<ScheduleOccurrence>(); }
         var sig = new StringBuilder(now.ToString("HH:mm"));
-        foreach (var o in list)
+        // a folder's songs are chosen for the next time only: how many times of the same schedule come before each
+        var ahead = list.Select((o, i) => list.Take(i).Count(b => b.Event == o.Event && !b.Skipped)).ToList();
+        var plans = list.Select((o, i) => SchedulePlan.Songs(o.Event, ahead[i])).ToList();
+        for (int i = 0; i < list.Count; i++)
         {
+            var o = list[i];
             var ev = o.Event;
             sig.Append('|').Append(ev.Id).Append(o.Key).Append(o.Skipped).Append(ev.Name).Append(ev.Songs.Count).Append(ev.Start).Append(ev.After)
-               .Append(string.Join(",", ev.Rot?.Next ?? new List<string>()));
+               .Append(ev.Mix).Append(string.Join(",", plans[i].Select(p => p.Key + p.Title)));
             if (ev.SongSkips.TryGetValue(o.Key, out var sk)) sig.Append(string.Join(",", sk));
         }
         if (sig.ToString() == _comingUpSig) return;
         _comingUpSig = sig.ToString();
         ComingUpList.Children.Clear();
-        foreach (var o in list) ComingUpList.Children.Add(ComingUpRow(o, now));
+        for (int i = 0; i < list.Count; i++) ComingUpList.Children.Add(ComingUpRow(list[i], plans[i], now));
         ComingUpBox.IsVisible = list.Count > 0;
     }
 
-    /// <summary>The songs a time is going to play (song, name): a folder's next songs, or the songs chosen.</summary>
-    private static IEnumerable<(string Song, string Name)> ComingSongs(ScheduledEvent ev) => ev.Source switch
-    {
-        ScheduleSource.Folder => (ev.Rot?.Next ?? new List<string>()).Select(f => (f, ScheduledEvent.SongName(f))),
-        ScheduleSource.Songs => ev.Songs.Select(s => (s.Path, s.Title)),
-        _ => Enumerable.Empty<(string, string)>(),
-    };
-
-    private Control ComingUpRow(ScheduleOccurrence o, DateTime now)
+    private Control ComingUpRow(ScheduleOccurrence o, IReadOnlyList<PlannedSong> list, DateTime now)
     {
         var ev = o.Event;
         var row = new Grid { Margin = new Thickness(0, 3, 0, 3), Opacity = o.Skipped ? 0.55 : 1 };
@@ -281,21 +282,21 @@ public partial class MainWindow
 
         var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var songs = new WrapPanel();
-        var list = ComingSongs(ev).ToList();
         if (ev.Source == ScheduleSource.Stop) songs.Children.Add(new TextBlock { Text = "The music stops" });
-        else if (list.Count == 0) songs.Children.Add(new TextBlock { Text = ev.IsFolder ? $"Songs from “{Path.GetFileName(ev.Folder.TrimEnd('\\', '/'))}”" : "No songs" });
+        else if (list.Count == 0) songs.Children.Add(new TextBlock { Text = "No songs" });
         for (int i = 0; i < list.Count; i++)
         {
-            var (song, name) = list[i];
-            bool off = _scheduler.IsSongSkipped(ev, o.Key, song);
-            var t = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextDecorations = off ? TextDecorations.Strikethrough : null };
+            var p = list[i];
+            string song = p.Key;
+            bool off = p.IsKnown && _scheduler.IsSongSkipped(ev, o.Key, song);
+            var t = new TextBlock { Text = p.Title, VerticalAlignment = VerticalAlignment.Center, TextDecorations = off ? TextDecorations.Strikethrough : null };
             if (off) t.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
             songs.Children.Add(t);
-            if (!o.Skipped)
+            if (!o.Skipped && p.IsKnown)
             {
                 songs.Children.Add(LinkText(off ? "Undo" : "Skip", off ? "It plays at this time again" : $"This song is skipped at {o.Label} only",
                     () => { if (SchedOk()) SetStatus(_scheduler.SkipSong(ev, o.Key, song, !off)); }));
-                if (ev.IsFolder && !off)
+                if (p.FromFolder && !off)
                     songs.Children.Add(LinkText("Another", "Another song of the folder in its place (this one stays unplayed: it comes another time)",
                         () => _ = ComingSwapAsync(ev, song)));
             }
@@ -307,12 +308,7 @@ public partial class MainWindow
             }
         }
         mid.Children.Add(songs);
-        string count = ev.Source switch
-        {
-            ScheduleSource.Stop => "",
-            ScheduleSource.Folder => ev.Limit == "time" ? $" · songs for {ev.Minutes} min" : $" · {ev.PerRun} song{(ev.PerRun == 1 ? "" : "s")} from the folder",
-            _ => $" · {ev.Songs.Count} song{(ev.Songs.Count == 1 ? "" : "s")}",
-        };
+        string count = ev.Source == ScheduleSource.Stop ? "" : $" · {SchedulePlan.CountWords(ev)}";
         var sub = Muted(o.Skipped ? $"{NameOf(ev)} — skipped at {o.Label}: nothing plays" : $"{NameOf(ev)}{count} · {SchedulerService.HowWords(ev)}");
         sub.FontSize = 11;
         sub.TextWrapping = TextWrapping.NoWrap;
@@ -354,7 +350,7 @@ public partial class MainWindow
         }
         Add($"Skip this time ({o.Label} only)", () => { if (SchedOk()) SetStatus(_scheduler.Skip(ev, o.Key)); });
         if (ev.Times.Count > 1) Add("Skip today (all its times today)", () => { if (SchedOk()) SetStatus(_scheduler.Skip(ev, o.Key, wholeDay: true)); });
-        if (ev.IsFolder) Add("Play other songs from the folder", () => _ = ComingAnotherAsync(ev));
+        if (ev.HasFolders) Add(ev.Songs.Count == 1 ? "Play other songs from the folder" : "Play other songs from the folders", () => _ = ComingAnotherAsync(ev));
         menu.Items.Add(new Separator());
         Add("Edit the schedule…", () => EditSchedule(ev));
         menu.Open(button);
@@ -381,6 +377,28 @@ public partial class MainWindow
         ToolTip.SetTip(t, tip);
         t.Tapped += (_, e) => { click(); e.Handled = true; };
         return t;
+    }
+
+    // =================================================================== the calendar: a week, a month
+
+    private void SchedCalendar_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_schedCalendar != null) { _schedCalendar.Activate(); return; }
+        // (the library knows most songs' lengths; the others are read from the file)
+        _schedLengths ??= new ScheduleLengths(p => _library.Get(p) is { Duration.TotalSeconds: > 0 } t ? t.Duration.TotalSeconds : _scheduler.Measure(p));
+        _schedCalendar = new ScheduleCalendarWindow(this, new ScheduleCalendarHost
+        {
+            Scheduler = _scheduler,
+            Lengths = _schedLengths,
+            Edit = EditSchedule,
+            Play = RunSchedule,
+            History = ev => OpenSchedHistory(NameOf(ev)),
+            Change = act => { if (SchedOk()) SetStatus(act()); },
+            Month = _settings.ScheduleCalendarMonth,
+            MonthChanged = m => { _settings.ScheduleCalendarMonth = m; _settings.Save(); },
+        });
+        _schedCalendar.Closed += (_, _) => _schedCalendar = null;
+        _schedCalendar.Show();
     }
 
     // =================================================================== History: the schedule log
@@ -444,6 +462,7 @@ public partial class MainWindow
         root.Children.Add(_shList);
 
         var win = Ui.Dialog(this, "Schedule log", 860, 620, root);
+        CornerHelp.Attach(win, WindowHelp.ScheduleLog);
         win.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Escape) win.Close(); }, RoutingStrategies.Tunnel);
         win.Closed += (_, _) => { _schedHistoryWin = null; _shSoon.Stop(); };
         _schedHistoryWin = win;

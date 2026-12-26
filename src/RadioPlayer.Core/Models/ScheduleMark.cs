@@ -15,10 +15,17 @@ public sealed class ScheduleMark
     /// <summary>A folder's song that was counted as played (not for "Play now").</summary>
     public bool Counted { get; init; }
     public string Name => string.IsNullOrWhiteSpace(Event.Name) ? "Schedule" : Event.Name;
+    /// <summary>It belongs to an ad break (null: a schedule's song).</summary>
+    public AdMark? Ad { get; init; }
+
+    /// <summary>When it was put in the playlist.</summary>
+    public DateTime Since { get; } = DateTime.Now;
 
     public DateTime? From { get; set; }
     public double Position { get; set; }
     public double Duration { get; set; }
+    /// <summary>It ran to its end by itself (nobody stopped it or went on to the next).</summary>
+    public bool RanOut { get; set; }
     /// <summary>Its outcome has been written to the schedule log.</summary>
     public bool Reported { get; set; }
 }
