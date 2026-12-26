@@ -178,7 +178,7 @@ public static class AdViews
         return $"At {DayTime.Text(first.At)}{(list.Count > 1 ? $" and {list.Count - 1} more time{(list.Count == 2 ? "" : "s")}" : "")} the break grows to {AdReport.Length(first.Seconds)} ({o.MaxMinutes}:00 allowed)";
     }
 
-    /// <summary>The report's name for a file: "Ad report Ayushman 45 sec 2026-12-25 to 2027-02-18".</summary>
+    /// <summary>The report's name for a file: "Ad report New rice 45 sec 2026-12-25 to 2027-02-18".</summary>
     public static string FileName(AdReportAsk ask, IReadOnlyList<AdReportPart> parts, string adTitle)
     {
         string who = ask.Ad != null ? adTitle : ask.Company.Length > 0 ? ask.Company : "all ads";

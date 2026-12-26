@@ -52,7 +52,7 @@ public class AdsTests
 
     private static Ad Spot(string title, params int[] times) => new()
     {
-        Title = title, Advertiser = "Central Govt", Agency = "CBC", Start = Day, End = Day.AddDays(12),
+        Title = title, Advertiser = "Rice Mills", Agency = "CMA", Start = Day, End = Day.AddDays(12),
         Files = { new AdFile { Path = $"C:/ads/{title}.mp3", Seconds = 35 } }, Times = { new AdTimes { At = times.ToList() } }
     };
 
@@ -383,7 +383,7 @@ public class AdsTests
     {
         using var r = new Rig(Day.AddMinutes(-10));
         var rnd = new Random(seed);
-        var a = Spot("Telugu-Viksit Bharat", AdTimesOfDay.Spread(8, At(7), At(13)).ToArray());
+        var a = Spot("Telugu Rice 45", AdTimesOfDay.Spread(8, At(7), At(13)).ToArray());
         a.Times[0].Days = Weekdays;
         a.Times.Add(new AdTimes { Days = DayFlags.Saturday | DayFlags.Sunday, At = AdTimesOfDay.Spread(10, At(7), At(21)) });
         r.Ads.Save(a);
@@ -435,7 +435,7 @@ public class AdsTests
     {
         using var dir = new TempDir();
         var id = Guid.NewGuid();
-        var e = new AdLogEntry(id, "వికసిత భారత్, \"45\" sec", "Rao & Sons, Ltd", "CBC", Day.AddHours(8), AdResult.Cut, Day.AddHours(8).AddSeconds(63), 12.4, 45, "C:/ads/a,b.mp3", "the next\nsong, was started", true);
+        var e = new AdLogEntry(id, "కొత్త బియ్యం, \"45\" sec", "Rao & Sons, Ltd", "CMA", Day.AddHours(8), AdResult.Cut, Day.AddHours(8).AddSeconds(63), 12.4, 45, "C:/ads/a,b.mp3", "the next\nsong, was started", true);
         var log = new AdLog(dir.File("log"));
         log.Add(e);
         log.Add(e with { Planned = null, Result = AdResult.Played, Why = "", MadeUp = false, Started = Day.AddMonths(1) });
@@ -475,12 +475,12 @@ public class AdsTests
         r.Ads.Options.Field("cost")!.Shown = true;
         r.Ads.Save(ad);
         r.ClosedUntil(Day.AddMinutes(5));
-        Assert.Equal(new[] { "Central Govt", "CBC" }, r.Ads.Data.Companies.Select(c => c.Name));
+        Assert.Equal(new[] { "Rice Mills", "CMA" }, r.Ads.Data.Companies.Select(c => c.Name));
         Assert.True(r.Ads.Options.Shows("cost"));
         Assert.False(r.Ads.Options.Shows("notes"));
         Assert.Equal("Yes", AdReport.ValueOf(r.Ads.Ads[0], r.Ads.Options.Field("f1")!));
-        r.Ads.SaveCompanies(r.Ads.Data.Companies.Select(c => (c.Name, new AdCompany { Name = c.Name == "CBC" ? "Central Bureau of Communication" : c.Name })));
-        Assert.Equal("Central Bureau of Communication", r.Ads.Ads[0].Agency);
+        r.Ads.SaveCompanies(r.Ads.Data.Companies.Select(c => (c.Name, new AdCompany { Name = c.Name == "CMA" ? "City Media Agency" : c.Name })));
+        Assert.Equal("City Media Agency", r.Ads.Ads[0].Agency);
         Assert.Equal(2, r.Ads.Data.Companies.Count);
         Assert.Equal(AdOptions.BuiltIn.Length + 1, r.Ads.Options.Fields.Count);
 
@@ -497,7 +497,7 @@ public class AdsTests
         r.Ads.PutBackField(agency);
         r.ClosedUntil(Day.AddMinutes(7));
         Assert.True(r.Ads.Options.Shows("agency"));
-        Assert.Equal("Central Bureau of Communication", r.Ads.Ads[0].Agency);
+        Assert.Equal("City Media Agency", r.Ads.Ads[0].Agency);
         r.Ads.Delete(r.Ads.Ads[0]);
         Assert.Empty(r.Ads.Breaks(Day, Day.AddDays(5)));
     }
@@ -543,7 +543,7 @@ public class AdsTests
     public void The_report_for_the_company_shows_what_was_heard_and_the_stations_what_is_missing()
     {
         using var dir = new TempDir();
-        var a = Spot("Viksit <Bharat>", At(8));
+        var a = Spot("Rice <new>", At(8));
         var b = Spot("Other", At(8)); b.Advertiser = "Shop"; b.Agency = "";
         a.OrderNo = "22104/13";
         var log = SomeLog(dir, a, b);
@@ -555,7 +555,7 @@ public class AdsTests
         Assert.Equal((Day.AddHours(10).AddSeconds(3), Day.AddHours(10).AddMinutes(2)), Assert.Single(p.Days[0].TooSoon));
 
         string html = AdReport.Html("Radio Test", null, ask, parts, o, "made by");
-        Assert.Contains("Viksit &lt;Bharat&gt;", html);
+        Assert.Contains("Rice &lt;new&gt;", html);
         Assert.Contains("22104/13", html);
         Assert.Contains("08:00:12, 10:00:03, 10:02:00", html);
         Assert.Contains("3 times", html);
@@ -565,7 +565,7 @@ public class AdsTests
 
         var station = new AdReportAsk { From = Day, To = Day.AddDays(12), ForStation = true };
         parts = AdReport.Make(log, new[] { a }, station, 10);
-        Assert.Equal(new[] { "Other", "Viksit <Bharat>" }, parts.Select(x => x.Title));
+        Assert.Equal(new[] { "Other", "Rice <new>" }, parts.Select(x => x.Title));
         html = AdReport.Html("Radio Test", new byte[] { 1 }, station, parts, o, "made by");
         foreach (var words in new[] { "2 of 4 planned, and 1 by hand", "Missed 08:00", "skipped by hand", "Cut short 12:00", "09:00 made up at 10:00", "Again too soon: 10:00 and 10:02", "All ads together: 4 plays · 3 of 5 planned" })
             Assert.Contains(words, html);
