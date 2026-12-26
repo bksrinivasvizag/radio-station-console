@@ -548,7 +548,7 @@ public class AdsTests
         a.OrderNo = "22104/13";
         var log = SomeLog(dir, a, b);
         var o = new AdOptions(); o.Clean();
-        var ask = new AdReportAsk { Company = "cbc", From = Day, To = Day.AddDays(12) };
+        var ask = new AdReportAsk { Company = "cma", From = Day, To = Day.AddDays(12) };
         var parts = AdReport.Make(log, new[] { a }, ask, 10);                        // (b was taken out of the list: its log stays)
         var p = Assert.Single(parts);
         Assert.Equal((4, 2, 1, 1, 1, 1, 3), (p.Planned, p.Played, p.MadeUp, p.Cut, p.Missed, p.ByHand, p.Whole));
